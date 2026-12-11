@@ -257,6 +257,14 @@
           <span id="p2ReadyBadge" class="rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-slate-300">2P WAIT</span>
           <span class="text-[10px] text-slate-400">双方READYで開始 / 20秒で不成立なら終了</span>
         </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5">
+            <span class="text-[11px] text-slate-400">名前</span>
+            <input id="readyNameInput" type="text" maxlength="12" placeholder="名前（任意）" class="bg-transparent text-xs text-white w-28 focus:outline-none select-text" style="user-select: text; -webkit-user-select: text;" />
+          </label>
+          <button id="readyLoadoutBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs">技構成を変更 ✎</button>
+          <span class="text-[10px] text-slate-400">READY前なら名前・技構成を変更できます（相手にも反映されます）</span>
+        </div>
         <div class="flex flex-wrap gap-2">
           <button id="readyButton" type="button" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm">READY!</button>
           <button id="cancelReadyButton" type="button" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-rose-900 border border-slate-600 text-rose-300 font-bold text-xs">対戦を辞退</button>
@@ -820,6 +828,11 @@
             return;
           }
 
+          if (msg.type === 'PROFILE') {
+            if (this.matchFound && !this.matchReady) this.cb.onProfileUpdate?.(msg.loadout || {}, msg.name || '');
+            return;
+          }
+
           if (msg.type === 'READY') {
             this.remoteReady = !!msg.ready;
             this._notifyReadyState();
@@ -876,6 +889,11 @@
         c.on('error', (err) => {
           this.cb.onError?.(`データ通信エラー: ${err.message || err}`);
         });
+      }
+
+      sendProfile(name, loadout) {
+        if (!this.connected || !this.matchFound || this.matchReady || !this.conn) return;
+        try { this.conn.send({ type: 'PROFILE', name: name || '', loadout }); } catch (_) {}
       }
 
       setLocalReady(ready) {
@@ -1238,6 +1256,8 @@
         createRoomBtn: document.getElementById('createRoomBtn'),
         joinCodeInput: document.getElementById('joinCodeInput'),
         playerNameInput: document.getElementById('playerNameInput'),
+        readyNameInput: document.getElementById('readyNameInput'),
+        readyLoadoutBtn: document.getElementById('readyLoadoutBtn'),
         joinRoomBtn: document.getElementById('joinRoomBtn'),
         disconnectOnlineBtn: document.getElementById('disconnectOnlineBtn'),
         inviteUrlBox: document.getElementById('inviteUrlBox'),
@@ -1371,22 +1391,32 @@
         onMatchFound: (role, peerLoadout, peerName) => {
           remotePlayerName = sanitizePlayerName(peerName);
           remoteLoadout = { ...loadout, ...(peerLoadout || {}) };
-          setOnlineLoadoutLocked(true);
+          setOnlineLoadoutLocked(false);
+          if (ui.readyNameInput) ui.readyNameInput.value = playerName;
           ui.readyPanel.classList.remove('hidden');
           ui.inviteUrlBox.classList.add('hidden');
           ui.onlineRoleBadge.textContent = role === 'host' ? '相手接続完了 (あなたは1P)' : '相手接続完了 (あなたは2P)';
           ui.onlineStatusMsg.className = 'text-xs font-bold text-amber-200';
           ui.onlineStatusMsg.textContent = remotePlayerName
-            ? `${remotePlayerName} さんと接続しました。双方のREADYを待っています。技構成はロックされました。`
-            : '双方のREADYを待っています。技構成はロックされました。';
+            ? `${remotePlayerName} さんと接続しました。双方のREADYを待っています。READY前なら名前・技構成を変更できます。`
+            : '双方のREADYを待っています。READY前なら名前・技構成を変更できます。';
           ui.disconnectOnlineBtn.classList.remove('hidden');
           updateReadyUI(false, false, 20, role);
           if (isMuseMode()) setTimeout(() => p2p.setLocalReady(true), 300);
+        },
+        onProfileUpdate: (peerLoadout, peerName) => {
+          remotePlayerName = sanitizePlayerName(peerName);
+          remoteLoadout = { ...loadout, ...(peerLoadout || {}) };
+          updateReadyUI(p2p.localReady, p2p.remoteReady, Math.max(0, Math.ceil((p2p.readyDeadline - Date.now()) / 1000)), p2p.role);
+          ui.onlineStatusMsg.textContent = remotePlayerName
+            ? `${remotePlayerName} さんと接続しました。双方のREADYを待っています。READY前なら名前・技構成を変更できます。`
+            : '双方のREADYを待っています。READY前なら名前・技構成を変更できます。';
         },
         onReadyUpdate: (localReady, remoteReady, remaining, role) => {
           updateReadyUI(localReady, remoteReady, remaining, role);
         },
         onMatchStart: (role) => {
+          setOnlineLoadoutLocked(true);
           state.mode = 'ONLINE';
           state.difficulty = 'NORMAL';
           state.frameCount = 0;
@@ -2857,6 +2887,7 @@
         loadout = { ...tempLoadout };
         p1.loadout = { ...loadout };
         try { localStorage.setItem('nca_loadout', JSON.stringify(loadout)); } catch (e) {}
+        p2p.sendProfile(playerName, { ...loadout });
         ui.loadoutModal.classList.add('hidden');
         syncEquippedUI();
         resetChallengeProgress();
@@ -2879,14 +2910,24 @@
         resetRound(true);
       });
 
+      function onPlayerNameInput(sourceEl) {
+        playerName = sanitizePlayerName(sourceEl.value);
+        try { localStorage.setItem('nca_player_name', playerName); } catch (e) {}
+        if (ui.playerNameInput && ui.playerNameInput !== sourceEl) ui.playerNameInput.value = playerName;
+        if (ui.readyNameInput && ui.readyNameInput !== sourceEl) ui.readyNameInput.value = playerName;
+        if (state.mode !== 'ONLINE') ui.p1NameLabel.textContent = playerName || '1P STRIKER';
+        p2p.sendProfile(playerName, { ...loadout });
+        if (p2p.matchFound && !p2p.matchReady) updateReadyUI(p2p.localReady, p2p.remoteReady, Math.max(0, Math.ceil((p2p.readyDeadline - Date.now()) / 1000)), p2p.role);
+      }
       if (ui.playerNameInput) {
         ui.playerNameInput.value = playerName;
-        ui.playerNameInput.addEventListener('input', () => {
-          playerName = sanitizePlayerName(ui.playerNameInput.value);
-          try { localStorage.setItem('nca_player_name', playerName); } catch (e) {}
-          if (state.mode !== 'ONLINE') ui.p1NameLabel.textContent = playerName || '1P STRIKER';
-        });
+        ui.playerNameInput.addEventListener('input', () => onPlayerNameInput(ui.playerNameInput));
       }
+      if (ui.readyNameInput) {
+        ui.readyNameInput.value = playerName;
+        ui.readyNameInput.addEventListener('input', () => onPlayerNameInput(ui.readyNameInput));
+      }
+      if (ui.readyLoadoutBtn) ui.readyLoadoutBtn.addEventListener('click', openLoadoutModal);
 
       function openOnlineLobby() {
         ui.onlineLobbyPanel.classList.remove('hidden');
