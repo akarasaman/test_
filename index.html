@@ -699,10 +699,12 @@
         this.resetBuffers();
       }
 
-      createRoom(localLoadout) {
+      createRoom(localLoadout, fixedCode) {
         this.destroy();
         this.role = 'host';
-        const code = Math.random().toString(36).slice(2, 8);
+        const code = fixedCode
+          ? String(fixedCode).trim().toLowerCase().replace(/[^a-z0-9-]/g, '')
+          : Math.random().toString(36).slice(2, 8);
         this.roomId = code;
         this.cb.onStatus?.('ルームを作成中...');
 
@@ -1266,6 +1268,36 @@
         navInputBufferBadge: document.getElementById('navInputBufferBadge')
       };
 
+      // Muse用対戦URL: ?muse=1 で開くと固定部屋 'muse' を自動で立て、
+      // 接続したら自動READY、切断/中止後は自動で立て直して次の挑戦者を待つ。
+      // 挑戦者は固定URL ?room=muse を開くだけでよい。
+      const MUSE_ROOM_CODE = 'muse';
+      // Museモード有効化keyのSHA-256ハッシュ（key自体はコードに書かない）。
+      // 私が ?muse=1&key=... で開いたときだけ自動ホスト＋自動READYが有効になる。
+      const MUSE_KEY_HASH = 'd2f04bb3f2ce68c0634f223026db0c42c88180c2df1d8b73de10bee31b420984';
+      let museModeVerified = false;
+      function isMuseMode() { return museModeVerified; }
+      async function verifyMuseKey() {
+        const params = new URLSearchParams(location.search);
+        if (params.get('muse') !== '1') return false;
+        const key = params.get('key') || '';
+        if (!key || !window.crypto?.subtle) return false;
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+        const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+        museModeVerified = hex === MUSE_KEY_HASH;
+        return museModeVerified;
+      }
+      let museRehostTimer = null;
+      function scheduleMuseRehost(delayMs = 2500) {
+        if (!isMuseMode() || museRehostTimer) return;
+        museRehostTimer = setTimeout(() => {
+          museRehostTimer = null;
+          if (!isMuseMode()) return;
+          openOnlineLobby();
+          p2p.createRoom(() => ({ ...loadout }), MUSE_ROOM_CODE);
+        }, delayMs);
+      }
+
       // 5. P2P通信インスタンス初期化（オンラインモード選択時のみ起動）
       const p2p = new NeonP2PNet({
         onStatus: (msg) => {
@@ -1276,6 +1308,7 @@
           ui.onlineStatusMsg.className = 'text-xs font-bold text-rose-400';
           ui.onlineStatusMsg.textContent = `⚠️ ${errMsg}`;
           ui.onlineRoleBadge.textContent = '接続エラー';
+          if (isMuseMode()) scheduleMuseRehost(5000);
         },
         onRoomCreated: (code, url) => {
           ui.onlineRoleBadge.textContent = `ホスト募集中 (部屋: ${code})`;
@@ -1283,7 +1316,9 @@
           ui.inviteUrlBox.classList.remove('hidden');
           ui.disconnectOnlineBtn.classList.remove('hidden');
           ui.onlineStatusMsg.className = 'text-xs font-bold text-cyan-300';
-          ui.onlineStatusMsg.textContent = '招待URLを発行しました！相手にURLを送ってください（待機中もコンボ練習できます）。';
+          ui.onlineStatusMsg.textContent = isMuseMode()
+            ? 'Muse待機中！挑戦者は固定URL ?room=muse を開いてください（待機中もコンボ練習できます）。'
+            : '招待URLを発行しました！相手にURLを送ってください（待機中もコンボ練習できます）。';
         },
         onMatchFound: (role, peerLoadout) => {
           remoteLoadout = { ...loadout, ...(peerLoadout || {}) };
@@ -1295,6 +1330,7 @@
           ui.onlineStatusMsg.textContent = '双方のREADYを待っています。技構成はロックされました。';
           ui.disconnectOnlineBtn.classList.remove('hidden');
           updateReadyUI(false, false, 20, role);
+          if (isMuseMode()) setTimeout(() => p2p.setLocalReady(true), 300);
         },
         onReadyUpdate: (localReady, remoteReady, remaining, role) => {
           updateReadyUI(localReady, remoteReady, remaining, role);
@@ -1326,6 +1362,7 @@
         onMatchCancelled: (reason) => {
           switchToTrainingMode();
           showCenterBanner('MATCH CANCELLED', reason, 1800);
+          scheduleMuseRehost();
         },
         onPingUpdate: (ms) => {
           ui.onlinePingText.textContent = `PING: ${ms}ms`;
@@ -1336,6 +1373,7 @@
           ui.onlineRoleBadge.textContent = '切断されました';
           switchToTrainingMode();
           showCenterBanner('DISCONNECTED', msg, 2400);
+          scheduleMuseRehost();
         }
       });
 
@@ -2825,8 +2863,20 @@
         resetRound(true);
         renderChallengeUI();
 
-        const urlRoom = new URLSearchParams(location.search).get('room');
-        if (urlRoom) {
+        const urlParams = new URLSearchParams(location.search);
+        const urlRoom = urlParams.get('room');
+        if (urlParams.get('muse') === '1') {
+          openOnlineLobby();
+          verifyMuseKey().then((ok) => {
+            if (ok) {
+              p2p.createRoom(() => ({ ...loadout }), MUSE_ROOM_CODE);
+            } else {
+              ui.onlineStatusMsg.className = 'text-xs font-bold text-rose-400';
+              ui.onlineStatusMsg.textContent = '⚠️ Museモードのkeyが正しくありません。';
+              ui.onlineRoleBadge.textContent = '接続エラー';
+            }
+          });
+        } else if (urlRoom) {
           openOnlineLobby();
           ui.joinCodeInput.value = urlRoom;
           p2p.joinRoom(urlRoom, () => ({ ...loadout }));
