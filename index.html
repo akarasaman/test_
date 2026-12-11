@@ -1065,6 +1065,15 @@
       };
 
       let loadout = { presetName: 'スタンダード型', UNIQUE: 'U_OVERHEAD', SP1: 'SP1_HADOU', SP2: 'SP2_SHORYU', SP3: 'SP3_TATSU', SUPER: 'SUP_RUSH' };
+      try {
+        const savedLoadout = JSON.parse(localStorage.getItem('nca_loadout') || 'null');
+        if (savedLoadout) {
+          for (const slot of ['UNIQUE', 'SP1', 'SP2', 'SP3', 'SUPER']) {
+            if (CUSTOM_MOVE_POOL[slot].some((m) => m.id === savedLoadout[slot])) loadout[slot] = savedLoadout[slot];
+          }
+          if (typeof savedLoadout.presetName === 'string') loadout.presetName = savedLoadout.presetName;
+        }
+      } catch (e) { /* 保存データが壊れていれば既定構成のまま */ }
       let remoteLoadout = { ...loadout };
       let tempLoadout = { ...loadout };
       let onlineLoadoutLocked = false;
@@ -1290,7 +1299,8 @@
         return museModeVerified;
       }
       let museRehostTimer = null;
-      function scheduleMuseRehost(delayMs = 2500) {
+      let museRehostAttempts = 0;
+      function scheduleMuseRehost(delayMs = 4000) {
         if (!isMuseMode() || museRehostTimer) return;
         museRehostTimer = setTimeout(() => {
           museRehostTimer = null;
@@ -1310,9 +1320,14 @@
           ui.onlineStatusMsg.className = 'text-xs font-bold text-rose-400';
           ui.onlineStatusMsg.textContent = `⚠️ ${errMsg}`;
           ui.onlineRoleBadge.textContent = '接続エラー';
-          if (isMuseMode()) scheduleMuseRehost(5000);
+          if (isMuseMode()) {
+            // unavailable-id 等は固定IDの解放待ち。間隔を伸ばしながら自動リトライする
+            museRehostAttempts++;
+            scheduleMuseRehost(Math.min(30000, 5000 * museRehostAttempts));
+          }
         },
         onRoomCreated: (code, url) => {
+          museRehostAttempts = 0;
           ui.onlineRoleBadge.textContent = `ホスト募集中 (部屋: ${code})`;
           ui.inviteUrlInput.value = url;
           ui.inviteUrlBox.classList.remove('hidden');
@@ -2805,6 +2820,7 @@
         if (onlineLoadoutLocked) return;
         loadout = { ...tempLoadout };
         p1.loadout = { ...loadout };
+        try { localStorage.setItem('nca_loadout', JSON.stringify(loadout)); } catch (e) {}
         ui.loadoutModal.classList.add('hidden');
         syncEquippedUI();
         resetChallengeProgress();
