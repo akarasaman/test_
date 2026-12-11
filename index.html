@@ -1110,6 +1110,8 @@
         bestTime: Number(localStorage.getItem('nca_best_time') || 0),
         challengeIdx: 0,
         challengeProgress: 0,
+        challengeComboStartFrame: null,
+        challengeCleared: false,
         keys: {},
         stickDragging: false,
         stickNormX: 0,
@@ -1555,22 +1557,59 @@
         });
       }
 
-      function resetChallengeProgress() {
+      function resetChallengeProgress(message) {
         state.challengeProgress = 0;
-        ui.challengeStatusText.textContent = 'コマンドで順番に当てよう！';
-        ui.challengeStatusText.className = 'text-xs font-bold text-cyan-300';
+        state.challengeComboStartFrame = null;
+        state.challengeCleared = false;
+        ui.challengeStatusText.textContent = message || '1つのコンボで順番に当てよう！';
+        ui.challengeStatusText.className = message ? 'text-xs font-bold text-rose-300' : 'text-xs font-bold text-cyan-300';
         renderChallengeUI();
       }
 
-      function advanceChallenge(actionSlot) {
+      // 課題は「入力順」ではなく「1つのコンボとしてつながったか」で判定する。
+      // コンボが途切れたら（相手ののけぞり終了）進捗はリセットされる。
+      function isChallengeComboAlive() {
+        const me = getControlledFighter();
+        const foe = me === p1 ? p2 : p1;
+        return me.comboCount > 0 && state.challengeComboStartFrame !== null &&
+          me.comboStartFrame === state.challengeComboStartFrame &&
+          (foe.hitstunRemaining > 0 || foe.y < state.floorY - 2);
+      }
+
+      function advanceChallenge(actionSlot, isHit = false) {
         if (state.mode === 'ONLINE') return;
         const challenges = getDynamicChallenges();
         const ch = challenges[state.challengeIdx];
+        const me = getControlledFighter();
+
+        // 攻撃ステップは実際にヒットしたときだけ進む（空振り・ガードでは進まない）。
+        // 強制解除などの非攻撃ステップは、コンボ継続中のみ進む。
+        if (actionSlot === 'QUICK_CANCEL' || actionSlot === 'DASH') {
+          if (state.challengeProgress === 0 || !isChallengeComboAlive()) return;
+        } else if (!isHit) {
+          // テレポート/罠設置などのユーティリティ技：途中ステップならコンボ継続中のみ許可
+          if (state.challengeProgress > 0 && !isChallengeComboAlive()) {
+            resetChallengeProgress('コンボ途切れ…最初から当て直そう');
+            return;
+          }
+        } else if (state.challengeProgress > 0 && state.challengeComboStartFrame === null) {
+          // ユーティリティ技から始めた場合、最初のヒットでコンボ開始を記録する
+          state.challengeComboStartFrame = me.comboStartFrame;
+        } else if (state.challengeProgress > 0 && !isChallengeComboAlive()) {
+          // 前のコンボが終わった後のヒットは続きとして数えない。
+          // 課題の1手目と一致すれば新しいコンボとして数え直す。
+          resetChallengeProgress();
+        }
+
         const expected = ch.steps[state.challengeProgress];
         if (!expected) return;
         if (actionSlot === expected) {
+          if (state.challengeProgress === 0) {
+            state.challengeComboStartFrame = isHit ? me.comboStartFrame : null;
+          }
           state.challengeProgress++;
           if (state.challengeProgress >= ch.steps.length) {
+            state.challengeCleared = true;
             ui.challengeStatusText.textContent = '課題クリア!! 次の課題へ';
             ui.challengeStatusText.className = 'text-xs font-black text-emerald-300';
             sound.playSuccess();
@@ -1584,8 +1623,10 @@
             ui.challengeStatusText.className = 'text-xs font-bold text-amber-300';
             renderChallengeUI();
           }
-        } else if (actionSlot !== 'QUICK_CANCEL' && actionSlot !== 'DASH' && state.challengeProgress > 0 && p1.comboCount === 0) {
-          resetChallengeProgress();
+        } else if (isHit && state.challengeProgress > 0) {
+          // コンボ中に課題と違う技を当てたら、そのコンボではクリア扱いにしない
+          resetChallengeProgress('順番が違う…最初から当て直そう');
+          if (actionSlot === ch.steps[0]) advanceChallenge(actionSlot, true);
         }
       }
 
@@ -2075,7 +2116,7 @@
         spawnPopup(defender.x, defender.y - 110, repeatMult < 0.85 ? `${finalDamage} (同技補正)` : `${finalDamage}`, move.color, (move.rank || 3) >= 4 ? 19 : 15);
 
         if (attacker === getControlledFighter()) {
-          if (isExternalHit || attacker.multiHitCount === 1) advanceChallenge(slotId);
+          if (isExternalHit || attacker.multiHitCount === 1) advanceChallenge(slotId, true);
           updateMoveHistoryUI();
         }
 
@@ -2269,6 +2310,10 @@
         attacker.comboCount = 0;
         attacker.comboDamage = 0;
         attacker.comboDuration = 0;
+        if (attacker === getControlledFighter() && state.mode !== 'ONLINE' &&
+            state.challengeProgress > 0 && !state.challengeCleared) {
+          resetChallengeProgress('コンボ途切れ…最初から当て直そう');
+        }
       }
 
       function updateEffects() {
