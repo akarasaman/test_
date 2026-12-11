@@ -1,0 +1,2617 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NEON COMBO ARENA - 格ゲー風コンボ＆P2Pオンライン対戦</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&family=Noto+Sans+JP:wght@400;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    body {
+      font-family: 'Noto Sans JP', 'Inter', sans-serif;
+      background-color: #07090f;
+      color: #f8fafc;
+      overflow-x: hidden;
+      margin: 0;
+    }
+    .font-arcade {
+      font-family: 'Orbitron', 'Noto Sans JP', sans-serif;
+    }
+    .neon-border-cyan {
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.35), inset 0 0 8px rgba(34, 211, 238, 0.15);
+    }
+    .neon-text-gold {
+      text-shadow: 0 0 14px rgba(250, 204, 21, 0.75);
+    }
+    .cmd-btn {
+      transition: transform 0.06s ease, filter 0.1s ease, box-shadow 0.1s ease;
+    }
+    .cmd-btn:active, .cmd-btn.pressed {
+      transform: translateY(2px) scale(0.96);
+      filter: brightness(1.3);
+    }
+    .cmd-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      transform: none;
+    }
+    .arcade-stick-well {
+      background: radial-gradient(circle at 50% 50%, #090d1a 0%, #020617 72%, #1e293b 100%);
+      box-shadow: inset 0 6px 18px rgba(0, 0, 0, 0.9), 0 0 0 3px #1e293b, 0 0 18px rgba(34, 211, 238, 0.2);
+    }
+    .arcade-balltop {
+      background: radial-gradient(circle at 32% 28%, #a5f3fc 0%, #06b6d4 35%, #0e7490 78%, #164e63 100%);
+      box-shadow: 0 10px 18px rgba(0, 0, 0, 0.85), inset 0 2px 5px rgba(255, 255, 255, 0.65);
+    }
+    .arcade-balltop.active-diag {
+      background: radial-gradient(circle at 32% 28%, #fef08a 0%, #f59e0b 40%, #b45309 82%, #78350f 100%);
+    }
+    #arenaSection.arena-expanded,
+    #arenaSection:fullscreen {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 100 !important;
+      width: 100vw !important;
+      height: 100dvh !important;
+      max-width: none !important;
+      margin: 0 !important;
+      border-radius: 0 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      background: #020617 !important;
+    }
+    #arenaSection.arena-expanded #canvasWrapper,
+    #arenaSection:fullscreen #canvasWrapper {
+      flex: 1 1 auto;
+      min-height: 180px;
+      height: auto !important;
+    }
+    #arenaSection.arena-expanded #gameCanvas,
+    #arenaSection:fullscreen #gameCanvas {
+      width: 100%;
+      height: 100%;
+    }
+    #canvasWrapper.hitstop-active::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+      border: 3px solid rgba(255,255,255,.78);
+      background: radial-gradient(circle at center, rgba(255,255,255,.12), transparent 62%);
+      box-shadow: inset 0 0 34px rgba(255,255,255,.2);
+      animation: hitstopFlash .12s steps(2, end) infinite;
+    }
+    @keyframes hitstopFlash {
+      0%, 100% { opacity: .25; }
+      50% { opacity: .9; }
+    }
+    #arenaFullscreenBtn { opacity: .72; transition: opacity .15s ease; }
+    #arenaFullscreenBtn:hover { opacity: 1; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-gradient-to-b from-slate-950 via-[#090d1a] to-slate-950 text-slate-100">
+
+  <!-- トップヘッダー -->
+  <header class="w-full border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <!-- ロゴ -->
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-600 flex items-center justify-center font-arcade font-black text-slate-950 text-sm shadow-lg">
+          NC
+        </div>
+        <div>
+          <h1 class="font-arcade font-black text-sm sm:text-base tracking-wider bg-gradient-to-r from-cyan-300 via-white to-rose-400 bg-clip-text text-transparent">
+            NEON COMBO ARENA
+          </h1>
+          <p class="text-[10px] text-slate-400 leading-none">コンボ限界チャレンジ & 無料P2P対戦</p>
+        </div>
+      </div>
+
+      <!-- コントロール群 -->
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <!-- 操作方式切替 -->
+        <div class="flex rounded-lg bg-slate-900 p-0.5 border border-cyan-500/40 text-xs">
+          <button id="ctrlClassicBtn" class="px-2 py-1 rounded-md font-bold transition bg-cyan-500 text-slate-950 shadow">
+            🕹️ コマンド入力
+          </button>
+          <button id="ctrlModernBtn" class="px-2 py-1 rounded-md font-bold transition text-slate-300 hover:text-white">
+            ⚡ ワンボタン必殺
+          </button>
+        </div>
+
+        <!-- 技カスタマイズ -->
+        <button id="openLoadoutBtn" class="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-white font-bold text-xs flex items-center gap-1 shadow-md border border-fuchsia-300/40 transition">
+          <span>⚔️ 技カスタマイズ</span>
+        </button>
+
+        <!-- ゲームモード切替（無限コンボ / CPU対戦 / オンライン対戦） -->
+        <div class="flex rounded-lg bg-slate-900 p-0.5 border border-slate-700/80 text-xs">
+          <button id="modeTrainBtn" class="px-2.5 py-1 rounded-md font-bold transition bg-cyan-500 text-slate-950 shadow">
+            無限コンボ耐久
+          </button>
+          <button id="modeVsBtn" class="px-2.5 py-1 rounded-md font-bold transition text-slate-300 hover:text-white">
+            CPU対戦
+          </button>
+          <button id="modeOnlineBtn" class="px-2.5 py-1 rounded-md font-bold transition text-emerald-300 hover:text-white flex items-center gap-1">
+            🌐 オンライン対戦
+          </button>
+        </div>
+
+        <!-- 難易度切替 -->
+        <div id="difficultyGroup" class="flex items-center rounded-lg bg-slate-900 p-0.5 border border-slate-700/80 text-xs">
+          <button data-diff="EASY" class="diff-btn px-2 py-1 rounded-md font-bold transition text-emerald-300 hover:bg-slate-800">EASY</button>
+          <button data-diff="NORMAL" class="diff-btn px-2 py-1 rounded-md font-bold transition bg-amber-400 text-slate-950">NORMAL</button>
+          <button data-diff="HARD" class="diff-btn px-2 py-1 rounded-md font-bold transition text-rose-400 hover:bg-slate-800">HARD</button>
+        </div>
+
+        <!-- ガイド -->
+        <button id="openTutorialBtn" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1 shadow transition">
+          <span>📘 ガイド</span>
+        </button>
+
+        <!-- リセット -->
+        <button id="resetMatchBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs transition" title="ポジションと状態をリセット">
+          ↺
+        </button>
+
+        <!-- ミュート -->
+        <button id="soundToggleBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold transition">
+          🔊
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 w-full max-w-6xl mx-auto px-2 sm:px-4 py-2 sm:py-3 flex flex-col gap-2">
+
+    <!-- P2Pオンライン対戦ロビー＆ステータスバー（初期は非表示・通常モードでは通信一切未起動） -->
+    <section id="onlineLobbyPanel" class="hidden w-full rounded-xl bg-gradient-to-r from-emerald-950/90 via-slate-900 to-cyan-950/90 border border-emerald-500/50 px-3 py-2.5 shadow-lg space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400 text-emerald-300 font-arcade font-bold text-[11px]">
+            FREE P2P 1on1
+          </span>
+          <span id="onlineRoleBadge" class="text-xs font-bold text-slate-300">未接続</span>
+          <span id="onlinePingText" class="font-arcade text-[11px] text-cyan-300"></span>
+        </div>
+
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button id="createRoomBtn" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs shadow transition">
+            📡 対戦を募集する
+          </button>
+          <div class="flex items-center gap-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1">
+            <input id="joinCodeInput" type="text" placeholder="招待コード" class="bg-transparent text-xs text-white w-24 focus:outline-none select-text" style="user-select: text; -webkit-user-select: text;" />
+            <button id="joinRoomBtn" class="px-2 py-0.5 rounded bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs">
+              参加
+            </button>
+          </div>
+          <button id="disconnectOnlineBtn" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900 border border-slate-600 text-xs font-bold text-rose-300">
+            切断して戻る
+          </button>
+        </div>
+      </div>
+
+      <!-- 招待URL共有エリア（ホスト募集中に表示） -->
+      <div id="inviteUrlBox" class="hidden flex flex-wrap items-center justify-between gap-2 bg-slate-950/90 border border-cyan-500/40 rounded-lg px-2.5 py-1.5 text-xs">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <span class="text-amber-300 font-bold whitespace-nowrap">招待URL:</span>
+          <input id="inviteUrlInput" type="text" readonly class="bg-transparent text-cyan-200 font-mono text-[11px] w-full focus:outline-none select-all" style="user-select: all; -webkit-user-select: all;" />
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] text-slate-400 hidden sm:inline">※待機中も下の画面でコンボ練習できます</span>
+          <button id="copyInviteUrlBtn" class="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs whitespace-nowrap">
+            📋 URLコピー
+          </button>
+        </div>
+      </div>
+
+      <div id="onlineStatusMsg" class="text-xs font-bold text-amber-200">
+        「対戦を募集する」で招待URLを発行するか、相手から受け取ったURLを開いてください（最大2人・無料P2P接続）。
+      </div>
+    </section>
+
+    <!-- 装備中の技＆コマンド一覧バー -->
+    <section class="w-full rounded-xl bg-slate-900/95 border border-slate-700/80 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-1.5 flex-wrap" id="equippedBarList"></div>
+      <div class="flex items-center gap-2 text-[11px] text-slate-400">
+        <span>型: <strong id="currentBuildName" class="text-fuchsia-300">スタンダード型</strong></span>
+        <button id="quickEditLoadoutBtn" class="text-cyan-300 hover:underline font-bold">変更する ✎</button>
+      </div>
+    </section>
+
+    <!-- ミニ練習課題バー -->
+    <section id="challengeBanner" class="w-full rounded-xl bg-gradient-to-r from-indigo-950/90 via-slate-900/95 to-cyan-950/80 border border-indigo-500/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-md">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="px-2 py-0.5 rounded bg-indigo-500/30 border border-indigo-400/50 text-indigo-200 text-[11px] font-bold">
+          実践課題 <span id="challengeIndexLabel">1/4</span>
+        </span>
+        <span id="challengeTitle" class="font-bold text-xs sm:text-sm text-white">基本の波動キャンセル</span>
+        <div id="challengeSteps" class="flex items-center gap-1 flex-wrap text-xs"></div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span id="challengeStatusText" class="text-xs font-bold text-cyan-300">コマンドで順番に当てよう！</span>
+        <button id="prevChallengeBtn" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs border border-slate-600">◀</button>
+        <button id="nextChallengeBtn" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs border border-slate-600">▶</button>
+      </div>
+    </section>
+
+    <!-- バトルアリーナ -->
+    <section id="arenaSection" class="relative w-full rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950 shadow-2xl">
+      <!-- ステータスHUD -->
+      <div class="w-full bg-slate-950/85 border-b border-slate-800/80 px-3 py-2 grid grid-cols-12 gap-2 items-center">
+        <!-- 1P ステータス -->
+        <div class="col-span-5 flex flex-col gap-1">
+          <div class="flex justify-between items-baseline">
+            <span id="p1NameLabel" class="font-arcade font-bold text-xs sm:text-sm text-cyan-300">1P STRIKER</span>
+            <span id="p1HpText" class="font-arcade text-xs text-slate-300">1000 / 1000</span>
+          </div>
+          <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700">
+            <div id="p1HpBar" class="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-100" style="width: 100%;"></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] font-arcade font-bold text-amber-300">GAUGE</span>
+            <div class="flex-1 h-2 bg-slate-900 rounded-full overflow-hidden border border-amber-500/30">
+              <div id="p1GaugeBar" class="h-full bg-gradient-to-r from-amber-500 via-yellow-300 to-white transition-all duration-75" style="width: 50%;"></div>
+            </div>
+            <span id="p1GaugeText" class="font-arcade text-[10px] text-amber-300 w-9 text-right">50%</span>
+          </div>
+        </div>
+
+        <!-- 中央スコア・タイマー -->
+        <div class="col-span-2 flex flex-col items-center justify-center text-center">
+          <div id="modeBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-500/40">
+            ENDLESS
+          </div>
+          <div id="matchTimer" class="font-arcade font-black text-lg sm:text-2xl text-white leading-tight mt-0.5">
+            ∞
+          </div>
+          <div class="text-[10px] text-slate-400 leading-none">
+            BEST: <span id="bestComboHud" class="text-amber-300 font-arcade font-bold">0</span>HIT / <span id="bestTimeHud" class="text-cyan-300 font-arcade font-bold">0.00</span>s
+          </div>
+        </div>
+
+        <!-- 2P ステータス -->
+        <div class="col-span-5 flex flex-col gap-1">
+          <div class="flex justify-between items-baseline">
+            <span id="p2HpText" class="font-arcade text-xs text-slate-300">1000 / 1000</span>
+            <span id="p2NameLabel" class="font-arcade font-bold text-xs sm:text-sm text-rose-400">TRAINING DUMMY</span>
+          </div>
+          <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700 flex justify-end">
+            <div id="p2HpBar" class="h-full rounded-full bg-gradient-to-l from-rose-500 to-orange-400 transition-all duration-100" style="width: 100%;"></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="p2SubLabel" class="text-[10px] font-bold text-rose-300 whitespace-nowrap">のけぞり猶予</span>
+            <div class="flex-1 h-2 bg-slate-900 rounded-full overflow-hidden border border-rose-500/40">
+              <div id="hitstunBar" class="h-full bg-gradient-to-r from-rose-500 via-fuchsia-400 to-cyan-300 transition-none" style="width: 0%;"></div>
+            </div>
+            <span id="hitstunFramesText" class="font-arcade text-[10px] text-rose-300 w-9 text-right">0F</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ゲームキャンバス領域 -->
+      <div id="canvasWrapper" class="relative w-full h-[290px] sm:h-[350px] md:h-[390px] bg-slate-950">
+        <button id="arenaFullscreenBtn" type="button" title="対戦画面を全画面表示 / Escで戻る"
+          class="absolute bottom-2 right-2 z-30 px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-cyan-400/50 text-cyan-200 text-xs font-bold backdrop-blur-sm">
+          ⛶ 全画面
+        </button>
+        <div id="hitstopIndicator" class="hidden absolute bottom-2 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-lg bg-white/90 text-slate-950 font-arcade font-black text-[10px] tracking-[.2em] shadow-lg pointer-events-none">
+          HIT STOP
+        </div>
+        <canvas id="gameCanvas" class="block w-full h-full"></canvas>
+
+        <!-- 左上：キー入力履歴 -->
+        <div class="absolute top-2 left-2.5 pointer-events-none flex flex-col gap-1 z-10">
+          <div class="bg-slate-950/85 backdrop-blur-sm border border-slate-700/80 rounded-lg px-2 py-1.5 text-[11px] w-36 sm:w-44">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-1 mb-1">
+              <span class="font-bold text-[10px] text-cyan-300">キー入力履歴</span>
+              <span id="lastCommandDetected" class="text-[10px] font-bold text-amber-300 truncate max-w-[85px]">--</span>
+            </div>
+            <div id="inputHistoryTape" class="flex flex-col gap-0.5 max-h-[155px] overflow-hidden font-mono text-xs">
+              <div class="text-slate-500 text-[10px]">方向・ボタン入力を表示</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 中央上：技状態 -->
+        <div class="absolute top-2 left-40 sm:left-48 pointer-events-none hidden sm:flex flex-col gap-1 z-10">
+          <div class="bg-slate-950/80 backdrop-blur-sm border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-[11px] space-y-0.5">
+            <div class="flex items-center gap-2">
+              <span class="text-slate-400">技:</span>
+              <span id="currentMoveName" class="font-bold text-cyan-300">ニュートラル</span>
+              <span id="cancelStateBadge" class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-800 text-slate-400">待機中</span>
+            </div>
+            <div class="flex items-center gap-3 text-[10px] text-slate-300">
+              <span>補正: <strong id="scalingText" class="text-amber-300 font-arcade">100%</strong></span>
+              <span>同技: <strong id="repeatPenaltyText" class="text-rose-300 font-arcade">なし</strong></span>
+              <span>状態: <strong id="enemyAirStateText" class="text-emerald-300">地上</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右上：コンボカウンター -->
+        <div id="comboDisplayBox" class="absolute top-2 right-2.5 pointer-events-none text-right transition-opacity duration-200 opacity-30 z-10">
+          <div class="bg-slate-950/85 backdrop-blur-sm border border-amber-400/40 rounded-xl px-3.5 py-2 shadow-lg">
+            <div class="flex items-baseline justify-end gap-1">
+              <span id="comboCountNum" class="font-arcade font-black text-3xl sm:text-5xl text-amber-300 neon-text-gold leading-none">0</span>
+              <span class="font-arcade font-bold text-sm sm:text-base text-amber-200">HITS</span>
+            </div>
+            <div class="mt-1 flex items-center justify-end gap-2 text-xs font-arcade">
+              <span class="text-cyan-300 font-bold"><span id="comboDurationNum">0.00</span>s</span>
+              <span class="text-slate-400">|</span>
+              <span class="text-rose-300 font-bold"><span id="comboDamageNum">0</span> DMG</span>
+            </div>
+            <div id="comboGradeText" class="text-[10px] font-bold tracking-widest text-fuchsia-300 mt-0.5">
+              READY
+            </div>
+          </div>
+        </div>
+
+        <!-- 中央アナウンス -->
+        <div id="centerBanner" class="hidden absolute inset-0 flex items-center justify-center pointer-events-none z-20">
+          <div class="px-6 py-3 rounded-2xl bg-slate-950/90 border-2 border-amber-400 shadow-2xl text-center">
+            <div id="centerBannerTitle" class="font-arcade font-black text-2xl sm:text-4xl text-amber-300 neon-text-gold tracking-wider">
+              K.O.!!
+            </div>
+            <div id="centerBannerSub" class="text-xs sm:text-sm text-slate-200 mt-1 font-bold">
+              対戦終了！
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- コンボルート履歴 -->
+      <div class="w-full bg-slate-900/95 border-t border-slate-800 px-3 py-1.5 flex items-center gap-2 overflow-x-auto">
+        <span class="text-[11px] font-bold text-slate-400 whitespace-nowrap">コンボルート:</span>
+        <div id="moveHistoryList" class="flex items-center gap-1 text-xs min-h-[22px]">
+          <span class="text-slate-500 text-[11px]">攻撃を当てるとここにコンボルートが記録されます</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 操作パネル（8方向バーチャルスティック + 4ボタン） -->
+    <section class="w-full rounded-2xl bg-slate-900/95 border border-slate-700/80 p-2.5 sm:p-3.5 shadow-2xl">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-center">
+        <!-- 左側：8方向バーチャルスティック -->
+        <div class="lg:col-span-5 flex items-center justify-center sm:justify-start gap-3 sm:gap-4">
+          <div class="relative flex flex-col items-center shrink-0">
+            <div id="joystickZone" class="relative w-36 h-36 sm:w-40 sm:h-40 rounded-full arcade-stick-well flex items-center justify-center cursor-grab active:cursor-grabbing touch-none">
+              <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 160 160">
+                <polygon points="80,12 128,32 148,80 128,128 80,148 32,128 12,80 32,32" fill="none" stroke="rgba(34,211,238,0.28)" stroke-width="2" />
+                <line x1="80" y1="16" x2="80" y2="144" stroke="rgba(148,163,184,0.16)" stroke-width="1.5" />
+                <line x1="16" y1="80" x2="144" y2="80" stroke="rgba(148,163,184,0.16)" stroke-width="1.5" />
+                <line x1="34" y1="34" x2="126" y2="126" stroke="rgba(250,204,21,0.14)" stroke-width="1.5" stroke-dasharray="3 3" />
+                <line x1="126" y1="34" x2="34" y2="126" stroke="rgba(250,204,21,0.14)" stroke-width="1.5" stroke-dasharray="3 3" />
+                <circle cx="80" cy="80" r="18" fill="rgba(15,23,42,0.85)" stroke="rgba(34,211,238,0.35)" stroke-width="1.5" />
+                <line id="stickShaftLine" x1="80" y1="80" x2="80" y2="80" stroke="#94a3b8" stroke-width="8" stroke-linecap="round" />
+              </svg>
+
+              <span data-stick-dot="8" class="stick-dot absolute top-1.5 left-1/2 -translate-x-1/2 text-[10px] font-bold text-slate-500">▲</span>
+              <span data-stick-dot="9" class="stick-dot absolute top-4 right-4 text-[9px] font-bold text-slate-600">↗</span>
+              <span data-stick-dot="6" class="stick-dot absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-cyan-500/70">▶</span>
+              <span data-stick-dot="3" class="stick-dot absolute bottom-4 right-4 text-[9px] font-bold text-amber-500/70">↘</span>
+              <span data-stick-dot="2" class="stick-dot absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[10px] font-bold text-amber-500/70">▼</span>
+              <span data-stick-dot="1" class="stick-dot absolute bottom-4 left-4 text-[9px] font-bold text-amber-500/70">↙</span>
+              <span data-stick-dot="4" class="stick-dot absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-cyan-500/70">◀</span>
+              <span data-stick-dot="7" class="stick-dot absolute top-4 left-4 text-[9px] font-bold text-slate-600">↖</span>
+
+              <div id="joystickKnob" class="w-12 h-12 sm:w-14 sm:h-14 rounded-full arcade-balltop pointer-events-none flex items-center justify-center" style="transform: translate(0px, 0px);">
+                <span id="stickNeutralIndicator" class="font-arcade font-black text-xs text-slate-950 drop-shadow">●</span>
+              </div>
+            </div>
+            <div class="mt-1 flex items-center gap-1.5 text-[10px] text-slate-400">
+              <span>ドラッグ回転で波動/昇竜入力</span>
+              <span class="px-1.5 py-0.2 rounded bg-slate-800 border border-slate-700 font-arcade text-cyan-300">DIR:<strong id="stickNumpadText">5</strong></span>
+            </div>
+          </div>
+
+          <div class="flex-1 flex flex-col gap-1.5 min-w-0">
+            <div id="commandReadyNav" class="p-2 rounded-xl bg-slate-950/90 border border-cyan-500/40 shadow-inner">
+              <div class="flex items-center justify-between text-[10px] text-slate-400">
+                <span class="font-bold text-cyan-300">🧭 コマンド成立ナビ</span>
+                <span id="navInputBufferBadge" class="font-arcade text-[9px] text-slate-400">READY</span>
+              </div>
+              <div id="commandReadyTitle" class="font-black text-xs sm:text-sm text-white truncate mt-0.5">
+                レバーを回して攻撃！
+              </div>
+              <div id="commandReadyHint" class="text-[10px] text-amber-300 truncate">
+                例: ↓↘→ + 攻撃で波動技
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btnDash" data-action="DASH" class="cmd-btn py-2 px-2 rounded-xl bg-sky-950/90 hover:bg-sky-900 border border-sky-500/50 flex flex-col items-center justify-center">
+                <span class="font-bold text-xs text-sky-200">⚡ ステップ</span>
+                <span class="text-[9px] text-sky-300 font-arcade">[Shift / Q]</span>
+              </button>
+              <button id="btnBurst" data-action="QUICK_CANCEL" class="cmd-btn py-2 px-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 border border-yellow-200 flex flex-col items-center justify-center shadow-lg">
+                <span class="font-black text-xs">🔥 強制解除</span>
+                <span class="text-[9px] font-bold text-slate-900 font-arcade">25% [Space]</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右側：4ボタン配置 + 必殺アシスト -->
+        <div class="lg:col-span-7 flex flex-col gap-2">
+          <div class="grid grid-cols-4 gap-2 sm:gap-2.5 items-end pt-1">
+            <button id="btnLight" data-action="LIGHT" class="cmd-btn py-3.5 sm:py-4 px-2 rounded-2xl bg-gradient-to-b from-cyan-900 to-cyan-950 hover:from-cyan-800 hover:to-cyan-900 border-2 border-cyan-400/80 flex flex-col items-center justify-center neon-border-cyan shadow-lg">
+              <span class="w-7 h-7 rounded-full bg-cyan-400/20 border border-cyan-300 flex items-center justify-center font-arcade font-black text-sm text-cyan-200 mb-0.5">L</span>
+              <span class="font-black text-xs sm:text-sm text-cyan-300">弱攻撃</span>
+              <span class="text-[10px] text-slate-400 font-arcade">[J / Z]</span>
+            </button>
+
+            <button id="btnMedium" data-action="MEDIUM" class="cmd-btn sm:-translate-y-1.5 py-3.5 sm:py-4 px-2 rounded-2xl bg-gradient-to-b from-emerald-900 to-emerald-950 hover:from-emerald-800 hover:to-emerald-900 border-2 border-emerald-400/80 flex flex-col items-center justify-center shadow-lg">
+              <span class="w-7 h-7 rounded-full bg-emerald-400/20 border border-emerald-300 flex items-center justify-center font-arcade font-black text-sm text-emerald-200 mb-0.5">M</span>
+              <span class="font-black text-xs sm:text-sm text-emerald-300">中攻撃</span>
+              <span class="text-[10px] text-slate-400 font-arcade">[K / X]</span>
+            </button>
+
+            <button id="btnHeavy" data-action="HEAVY" class="cmd-btn sm:-translate-y-1.5 py-3.5 sm:py-4 px-2 rounded-2xl bg-gradient-to-b from-violet-900 to-violet-950 hover:from-violet-800 hover:to-violet-900 border-2 border-violet-400/80 flex flex-col items-center justify-center shadow-lg">
+              <span class="w-7 h-7 rounded-full bg-violet-400/20 border border-violet-300 flex items-center justify-center font-arcade font-black text-sm text-violet-200 mb-0.5">H</span>
+              <span class="font-black text-xs sm:text-sm text-violet-300">強攻撃</span>
+              <span class="text-[10px] text-slate-400 font-arcade">[L / C]</span>
+            </button>
+
+            <button id="btnUnique" data-action="UNIQUE_BTN" class="cmd-btn py-3.5 sm:py-4 px-2 rounded-2xl bg-gradient-to-b from-amber-900 to-amber-950 hover:from-amber-800 hover:to-amber-900 border-2 border-amber-400/80 flex flex-col items-center justify-center shadow-lg">
+              <span class="w-7 h-7 rounded-full bg-amber-400/20 border border-amber-300 flex items-center justify-center font-arcade font-black text-sm text-amber-200 mb-0.5">S</span>
+              <span id="btnUniqueTitle" class="font-black text-xs sm:text-sm text-amber-300 text-center leading-tight">特殊技</span>
+              <span class="text-[10px] text-slate-400 font-arcade">[U / V]</span>
+            </button>
+          </div>
+
+          <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-2">
+            <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1 px-0.5">
+              <span>⚡ <strong class="text-slate-200">必殺技アシスト</strong>（タップ発動 / PCは数字キー 1〜4 でもOK）</span>
+              <span id="btnUniqueSub" class="text-amber-300 font-bold">中段・ガード崩し</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1.5">
+              <button data-shortcut="SP1" class="shortcut-sp-btn py-1.5 px-1.5 rounded-lg bg-rose-950/90 hover:bg-rose-900 border border-rose-500/60 text-[10px] sm:text-xs font-bold text-rose-200 truncate transition">
+                ↓↘→ 必殺1
+              </button>
+              <button data-shortcut="SP2" class="shortcut-sp-btn py-1.5 px-1.5 rounded-lg bg-violet-950/90 hover:bg-violet-900 border border-violet-500/60 text-[10px] sm:text-xs font-bold text-violet-200 truncate transition">
+                →↓↘ 必殺2
+              </button>
+              <button data-shortcut="SP3" class="shortcut-sp-btn py-1.5 px-1.5 rounded-lg bg-teal-950/90 hover:bg-teal-900 border border-teal-500/60 text-[10px] sm:text-xs font-bold text-teal-200 truncate transition">
+                ↓↙← 必殺3
+              </button>
+              <button data-shortcut="SUPER" class="shortcut-sp-btn py-1.5 px-1.5 rounded-lg bg-fuchsia-950/95 hover:bg-fuchsia-900 border border-fuchsia-400/70 text-[10px] sm:text-xs font-bold text-fuchsia-100 truncate transition">
+                ↓↓ 超必殺(50%)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 技カスタマイズモーダル -->
+  <div id="loadoutModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+    <div class="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-900 border border-fuchsia-500/50 shadow-2xl p-4 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <span class="text-xs font-arcade text-fuchsia-400 font-bold tracking-wider">SKILL LOADOUT CUSTOMIZER</span>
+          <h2 class="text-lg sm:text-xl font-black text-white">⚔️ 技カスタマイズ＆コンボスタイル選択</h2>
+        </div>
+        <button id="closeLoadoutBtn" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="text-xs font-bold text-slate-400">おすすめプリセット構成:</div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button data-preset="STANDARD" class="preset-btn p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-cyan-500/40 text-left transition">
+            <div class="font-bold text-sm text-cyan-300">⚖️ スタンダード型</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">飛び道具・無敵昇竜・竜巻の王道バランス構成</div>
+          </button>
+          <button data-preset="AIR_JUGGLE" class="preset-btn p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-fuchsia-500/40 text-left transition">
+            <div class="font-bold text-sm text-fuchsia-300">🚀 打ち上げ空中コンボ型</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">相手を浮かせて追撃＆壁バウンドで超時間コンボ</div>
+          </button>
+          <button data-preset="RUSH_MIX" class="preset-btn p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-amber-500/40 text-left transition">
+            <div class="font-bold text-sm text-amber-300">⚡ 突進・崩しラッシュ型</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">中段・下段・引き寄せ・高速移動でガードを崩す</div>
+          </button>
+        </div>
+      </div>
+
+      <div id="loadoutSlotsContainer" class="space-y-3"></div>
+
+      <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+        <span class="text-xs text-slate-400">オンライン対戦時は接続開始時に相手の技構成と自動同期されます</span>
+        <button id="applyLoadoutBtn" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-500 to-rose-600 hover:from-fuchsia-400 hover:to-rose-500 text-white font-black text-sm shadow-lg">
+          この技構成で決定！
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ガイドモーダル -->
+  <div id="tutorialModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3">
+    <div class="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-900 border border-cyan-500/40 shadow-2xl p-4 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <span class="text-xs font-arcade text-cyan-400 font-bold tracking-wider">COMMAND & ONLINE GUIDE</span>
+          <h2 class="text-lg sm:text-xl font-black text-white">コマンド入力＆無料P2Pオンライン対戦ガイド</h2>
+        </div>
+        <button id="closeTutorialBtn" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-slate-950/80 border border-cyan-500/30 space-y-1.5">
+          <div class="font-bold text-cyan-300 text-sm">① 必殺技コマンド入力</div>
+          <ul class="text-cyan-200 space-y-0.5 font-bold">
+            <li>・波動コマンド：↓ ↘ → + 攻撃</li>
+            <li>・昇竜コマンド：→ ↓ ↘ + 攻撃</li>
+            <li>・竜巻コマンド：↓ ↙ ← + 攻撃</li>
+            <li>・真空コマンド：↓ ↓ + 攻撃</li>
+          </ul>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-950/80 border border-emerald-500/30 space-y-1.5">
+          <div class="font-bold text-emerald-300 text-sm">② 1対1 オンライン対戦</div>
+          <p class="text-slate-300 leading-relaxed">
+            上部の「🌐 オンライン対戦」から「対戦を募集する」を押すと招待URLが発行されます。URLを相手に送って開いてもらうと即対戦開始（最大2人・3人目は自動拒否）。
+          </p>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-950/80 border border-amber-500/30 space-y-1.5">
+          <div class="font-bold text-amber-300 text-sm">③ ガード崩し（中段・下段）</div>
+          <p class="text-slate-300 leading-relaxed">
+            相手方向と逆（後ろ）入力でガード。<strong class="text-amber-300">中段技</strong>はしゃがみガードを崩し、<strong class="text-emerald-300">下段技</strong>は立ちガードを崩せます。
+          </p>
+        </div>
+      </div>
+
+      <div class="flex justify-end pt-1">
+        <button id="startPracticeBtn" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-black text-sm shadow-lg">
+          アリーナへ戻る
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================
+     * [独立P2P通信モジュール] NeonP2PNet
+     * - サーバー常時同期なしのWebRTC DataChannel (PeerJS + Google STUN)
+     * - 1ルーム最大2人制限・3人目参加拒否・入力ディレイ＆バッファ同期
+     * - 通常トレーニングモード時はインスタンスを起動せず負荷ゼロ
+     * ============================================================
+     */
+    class NeonP2PNet {
+      constructor(callbacks) {
+        this.cb = callbacks || {};
+        this.peer = null;
+        this.conn = null;
+        this.role = null; // 'host' | 'guest'
+        this.roomId = null;
+        this.connected = false;
+        this.matchReady = false;
+        this.inputDelay = 3; // 3フレーム(約50ms)ディレイ同期
+        this.localInputs = new Map();
+        this.remoteInputs = new Map();
+        this.seq = 0;
+        this.pingTimer = null;
+        this.joinTimeout = null;
+        this.rttMs = 0;
+        this.rtcConfig = {
+          config: {
+            iceServers: [
+              { urls: 'stun:stun.l.google.com:19302' },
+              { urls: 'stun:stun1.l.google.com:19302' }
+            ]
+          }
+        };
+      }
+
+      resetBuffers() {
+        this.localInputs.clear();
+        this.remoteInputs.clear();
+        this.seq = 0;
+        // 初期ディレイ分のニュートラル入力を事前充填
+        for (let f = 0; f < this.inputDelay; f++) {
+          this.localInputs.set(f, { dir: 5, action: null });
+          this.remoteInputs.set(f, { dir: 5, action: null });
+        }
+      }
+
+      destroy() {
+        clearInterval(this.pingTimer);
+        clearTimeout(this.joinTimeout);
+        this.pingTimer = null;
+        this.joinTimeout = null;
+        this.connected = false;
+        this.matchReady = false;
+        try { if (this.conn) this.conn.close(); } catch (_) {}
+        try { if (this.peer) this.peer.destroy(); } catch (_) {}
+        this.conn = null;
+        this.peer = null;
+        this.role = null;
+        this.roomId = null;
+        this.resetBuffers();
+      }
+
+      createRoom(localLoadout) {
+        this.destroy();
+        this.role = 'host';
+        const code = Math.random().toString(36).slice(2, 8);
+        this.roomId = code;
+        this.cb.onStatus?.('ルームを作成中...');
+
+        this.peer = new Peer('nca-' + code, this.rtcConfig);
+        this._bindPeerEvents(localLoadout);
+
+        this.peer.on('open', () => {
+          const url = `${location.origin}${location.pathname}?room=${code}`;
+          this.cb.onRoomCreated?.(code, url);
+        });
+
+        this.peer.on('connection', (incomingConn) => {
+          // 1ルーム最大2人制限：既に対戦中または接続済みの場合は3人目を即拒否
+          if (this.conn && this.connected) {
+            incomingConn.on('open', () => {
+              incomingConn.send({ type: 'ROOM_FULL', reason: '満員のため参加できません（最大2人）' });
+              setTimeout(() => { try { incomingConn.close(); } catch (_) {} }, 150);
+            });
+            return;
+          }
+          this.cb.onStatus?.('対戦相手が参加しました。P2P接続を確立中...');
+          this._setupDataConnection(incomingConn, localLoadout);
+        });
+      }
+
+      joinRoom(rawCode, localLoadout) {
+        const code = String(rawCode || '').trim().replace(/^nca-/i, '');
+        if (!code) {
+          this.cb.onError?.('招待コードを入力してください');
+          return;
+        }
+        this.destroy();
+        this.role = 'guest';
+        this.roomId = code;
+        this.cb.onStatus?.(`サーバーへ接続中... (ルーム: ${code})`);
+
+        this.peer = new Peer(null, this.rtcConfig);
+        this._bindPeerEvents(localLoadout);
+
+        this.peer.on('open', () => {
+          this.cb.onStatus?.(`ホスト (${code}) へP2P接続中...`);
+          const c = this.peer.connect('nca-' + code, { reliable: true });
+          this._setupDataConnection(c, localLoadout);
+
+          this.joinTimeout = setTimeout(() => {
+            if (!this.connected) {
+              this.cb.onError?.('接続がタイムアウトしました。コード誤り、または回線（NAT制限）により接続できませんでした。');
+            }
+          }, 9000);
+        });
+      }
+
+      _bindPeerEvents() {
+        this.peer.on('error', (err) => {
+          clearTimeout(this.joinTimeout);
+          const msg = err.type === 'peer-unavailable'
+            ? '指定されたルームが見つかりません（募集終了またはコード誤り）'
+            : `通信エラー (${err.type || 'error'}): ${err.message || err}`;
+          this.cb.onError?.(msg);
+        });
+      }
+
+      _setupDataConnection(c, localLoadout) {
+        this.conn = c;
+
+        c.on('open', () => {
+          clearTimeout(this.joinTimeout);
+          this.connected = true;
+          this.resetBuffers();
+          // 接続確立直後に互いの装備技（ロードアウト）と役割を交換
+          c.send({
+            type: 'HELLO',
+            role: this.role,
+            loadout: localLoadout
+          });
+          this._startHeartbeat();
+        });
+
+        c.on('data', (msg) => {
+          if (!msg || typeof msg !== 'object') return;
+
+          if (msg.type === 'ROOM_FULL') {
+            clearTimeout(this.joinTimeout);
+            this.cb.onError?.(msg.reason || '満員のため参加できません（最大2人）');
+            this.destroy();
+            return;
+          }
+
+          if (msg.type === 'HELLO') {
+            this.matchReady = true;
+            this.cb.onMatchStart?.(this.role, msg.loadout);
+            return;
+          }
+
+          if (msg.type === 'INPUT') {
+            this.remoteInputs.set(msg.f, { dir: msg.d, action: msg.a || null });
+            return;
+          }
+
+          if (msg.type === 'PING') {
+            if (this.connected && this.conn) {
+              this.conn.send({ type: 'PONG', t: msg.t });
+            }
+            return;
+          }
+
+          if (msg.type === 'PONG') {
+            this.rttMs = Math.max(1, Math.round(performance.now() - msg.t));
+            this.cb.onPingUpdate?.(this.rttMs);
+          }
+        });
+
+        c.on('close', () => {
+          const wasConnected = this.connected;
+          this.connected = false;
+          this.matchReady = false;
+          clearInterval(this.pingTimer);
+          if (wasConnected) {
+            this.cb.onDisconnected?.('対戦相手との接続が切断されました');
+          }
+        });
+
+        c.on('error', (err) => {
+          this.cb.onError?.(`データ通信エラー: ${err.message || err}`);
+        });
+      }
+
+      _startHeartbeat() {
+        clearInterval(this.pingTimer);
+        this.pingTimer = setInterval(() => {
+          if (this.connected && this.conn) {
+            try {
+              this.conn.send({ type: 'PING', t: performance.now() });
+            } catch (_) {}
+          }
+        }, 2000);
+      }
+
+      pushLocalInput(currentFrame, dir, action) {
+        if (!this.connected || !this.matchReady || !this.conn) return;
+        const targetFrame = currentFrame + this.inputDelay;
+        // 同一フレーム内でボタン入力があった場合は上書き保持
+        const prev = this.localInputs.get(targetFrame);
+        const mergedAction = (prev && prev.action) ? prev.action : (action || null);
+        this.localInputs.set(targetFrame, { dir, action: mergedAction });
+
+        this.seq++;
+        try {
+          this.conn.send({
+            type: 'INPUT',
+            f: targetFrame,
+            d: dir,
+            a: mergedAction,
+            s: this.seq
+          });
+        } catch (_) {}
+      }
+
+      // 指定フレームの両者入力が揃っているか確認して取得（古い履歴は即削除してメモリ節約）
+      consumeFrameInputs(frame) {
+        if (!this.localInputs.has(frame) || !this.remoteInputs.has(frame)) {
+          return null; // 相手パケット待ち（フレームロックステップ同期）
+        }
+        const local = this.localInputs.get(frame);
+        const remote = this.remoteInputs.get(frame);
+        this.localInputs.delete(frame);
+        this.remoteInputs.delete(frame);
+        return this.role === 'host'
+          ? { p1In: local, p2In: remote }
+          : { p1In: remote, p2In: local };
+      }
+    }
+
+    /**
+     * ============================================================
+     * NEON COMBO ARENA メインゲームロジック
+     * ============================================================
+     */
+    (() => {
+      'use strict';
+
+      // 1. サウンドエンジン
+      class SoundEngine {
+        constructor() { this.enabled = true; this.ctx = null; }
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        }
+        playTone(freq, endFreq, duration, type = 'sawtooth', gainVal = 0.14) {
+          if (!this.enabled) return;
+          try {
+            this.init();
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+            gain.gain.setValueAtTime(gainVal, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + duration);
+          } catch (_) {}
+        }
+        playSwing(rank) { const b = 210 + rank * 60; this.playTone(b, b * 0.45, 0.09, 'triangle', 0.1); }
+        playHit(rank, comboCount) {
+          const p = Math.min(comboCount * 14, 380);
+          if (rank <= 1) this.playTone(260 + p, 90, 0.11, 'square', 0.14);
+          else if (rank === 2) this.playTone(320 + p, 80, 0.15, 'sawtooth', 0.18);
+          else if (rank === 3) this.playTone(190 + p * 0.5, 45, 0.22, 'sawtooth', 0.24);
+          else { this.playTone(520 + p, 110, 0.26, 'sawtooth', 0.24); this.playTone(140, 40, 0.28, 'square', 0.2); }
+        }
+        playGuard() { this.playTone(680, 420, 0.08, 'square', 0.12); }
+        playCancel() { this.playTone(440, 1200, 0.18, 'sine', 0.22); this.playTone(660, 1500, 0.22, 'triangle', 0.16); }
+        playProjectile() { this.playTone(620, 240, 0.16, 'sine', 0.15); }
+        playDash() { this.playTone(180, 420, 0.11, 'sine', 0.11); }
+        playSuccess() {
+          this.playTone(523.25, 523.25, 0.1, 'triangle', 0.16);
+          setTimeout(() => this.playTone(659.25, 659.25, 0.1, 'triangle', 0.16), 80);
+          setTimeout(() => this.playTone(783.99, 1046.5, 0.22, 'triangle', 0.2), 160);
+        }
+      }
+      const sound = new SoundEngine();
+
+      // 2. 難易度・技データ
+      const DIFFICULTY_CONFIG = {
+        EASY: { label: 'EASY', bufferFrames: 16, commandWindowFrames: 26, hitstunBonus: 8, repeatPenaltyRate: 0.08, autoGaugeRegen: 0.12, cpuGuardChance: 0.08, cpuAttackRate: 0.008 },
+        NORMAL: { label: 'NORMAL', bufferFrames: 10, commandWindowFrames: 18, hitstunBonus: 0, repeatPenaltyRate: 0.16, autoGaugeRegen: 0.03, cpuGuardChance: 0.26, cpuAttackRate: 0.018 },
+        HARD: { label: 'HARD', bufferFrames: 6, commandWindowFrames: 13, hitstunBonus: -4, repeatPenaltyRate: 0.28, autoGaugeRegen: 0.0, cpuGuardChance: 0.48, cpuAttackRate: 0.032 }
+      };
+
+      const BASE_MOVES = {
+        LIGHT: { id: 'LIGHT', name: '弱ジャブ', shortName: '弱', cmdLabel: '弱', rank: 1, startup: 4, active: 4, recovery: 8, hitstun: 22, hitstop: 4, damage: 42, gaugeGain: 7, gaugeCost: 0, range: 94, pushback: 25, forwardStep: 8, hitHeight: 'MID', launchVy: 0, color: '#22d3ee', canCancelTo: ['LIGHT', 'MEDIUM', 'HEAVY', 'UNIQUE', 'SP1', 'SP2', 'SP3', 'SUPER'] },
+        MEDIUM: { id: 'MEDIUM', name: '中スラッシュ', shortName: '中', cmdLabel: '中', rank: 2, startup: 7, active: 5, recovery: 12, hitstun: 27, hitstop: 6, damage: 78, gaugeGain: 11, gaugeCost: 0, range: 120, pushback: 22, forwardStep: 15, hitHeight: 'MID', launchVy: 0, color: '#34d399', canCancelTo: ['HEAVY', 'UNIQUE', 'SP1', 'SP2', 'SP3', 'SUPER'] },
+        CROUCH_MEDIUM: { id: 'CROUCH_MEDIUM', name: 'しゃがみ中足払い', shortName: '屈中', cmdLabel: '↓+中', rank: 2, startup: 7, active: 5, recovery: 13, hitstun: 26, hitstop: 6, damage: 72, gaugeGain: 10, gaugeCost: 0, range: 128, pushback: 18, forwardStep: 10, hitHeight: 'LOW', launchVy: 0, color: '#10b981', canCancelTo: ['HEAVY', 'SP1', 'SP2', 'SP3', 'SUPER'] },
+        HEAVY: { id: 'HEAVY', name: '強ヘヴィブロー', shortName: '強', cmdLabel: '強', rank: 3, startup: 11, active: 6, recovery: 17, hitstun: 34, hitstop: 9, damage: 120, gaugeGain: 15, gaugeCost: 0, range: 138, pushback: 32, forwardStep: 22, hitHeight: 'MID', launchVy: 0, color: '#a78bfa', canCancelTo: ['UNIQUE', 'SP1', 'SP2', 'SP3', 'SUPER'] }
+      };
+
+      const CUSTOM_MOVE_POOL = {
+        UNIQUE: [
+          { id: 'U_OVERHEAD', slot: 'UNIQUE', name: 'ネオン・オーバーヘッド', shortName: '中段', cmdLabel: '→+中 / 特殊', tag: '中段・ガード崩し', desc: '飛び上がって振り下ろす中段攻撃。しゃがみガードを崩し、必殺技へキャンセル可能。', rank: 3, startup: 13, active: 5, recovery: 14, hitstun: 28, hitstop: 7, damage: 85, gaugeGain: 12, gaugeCost: 0, range: 124, pushback: 18, forwardStep: 26, hitHeight: 'OVERHEAD', launchVy: 0, color: '#fbbf24', canCancelTo: ['SP1', 'SP2', 'SP3', 'SUPER'] },
+          { id: 'U_LAUNCHER', slot: 'UNIQUE', name: 'ライジング・アッパー', shortName: '浮かせ', cmdLabel: '→+中 / 特殊', tag: '打ち上げ始動', desc: '相手を高く打ち上げる特殊アッパー。浮いた相手に弱・中や必殺技で空中追撃できる！', rank: 3, startup: 10, active: 5, recovery: 16, hitstun: 36, hitstop: 8, damage: 90, gaugeGain: 14, gaugeCost: 0, range: 112, pushback: 12, forwardStep: 18, hitHeight: 'MID', launchVy: -12.8, color: '#e879f9', canCancelTo: ['LIGHT', 'MEDIUM', 'SP1', 'SP2', 'SP3', 'SUPER'] },
+          { id: 'U_SLIDE', slot: 'UNIQUE', name: 'サイバースライド', shortName: '下段突進', cmdLabel: '→+中 / 特殊', tag: '高速下段・遠距離', desc: '低姿勢で高速滑走する下段蹴り。離れた間合いから一気にコンボを開始できる。', rank: 3, startup: 9, active: 8, recovery: 15, hitstun: 28, hitstop: 6, damage: 80, gaugeGain: 12, gaugeCost: 0, range: 165, pushback: 16, forwardStep: 68, hitHeight: 'LOW', launchVy: 0, color: '#38bdf8', canCancelTo: ['SP1', 'SP2', 'SP3', 'SUPER'] }
+        ],
+        SP1: [
+          { id: 'SP1_HADOU', slot: 'SP1', name: 'プラズマ波動弾', shortName: '波動弾', cmdLabel: '↓↘→ + 攻', tag: '飛び道具・牽制', desc: '高速エネルギー弾を放つ。遠距離牽制からコンボの締め、近距離の固めまで万能。', rank: 4, startup: 10, active: 6, recovery: 18, hitstun: 28, hitstop: 4, damage: 85, gaugeGain: 12, gaugeCost: 0, range: 95, pushback: 14, forwardStep: 8, projectile: { speed: 10.5, damage: 85, hitstun: 28, color: '#22d3ee', radius: 16 }, hitHeight: 'MID', launchVy: 0, color: '#22d3ee', canCancelTo: ['SUPER'] },
+          { id: 'SP1_RUSH', slot: 'SP1', name: '疾風・雷迅突進', shortName: '疾風突進', cmdLabel: '↓↘→ + 攻', tag: '高速突進・運び', desc: '電光を纏って一気に間合いを詰める突進拳。相手を画面端へ運ぶ力が非常に高い。', rank: 4, startup: 8, active: 10, recovery: 16, hitstun: 30, hitstop: 7, damage: 110, gaugeGain: 15, gaugeCost: 0, range: 155, pushback: 38, forwardStep: 85, hitHeight: 'MID', launchVy: -4.5, color: '#38bdf8', canCancelTo: ['SUPER'] },
+          { id: 'SP1_PULL', slot: 'SP1', name: 'グラビティ・スナッチ', shortName: '重力引き寄せ', cmdLabel: '↓↘→ + 攻', tag: '引き寄せ・密着継続', desc: '重力波で相手を自分の方へ引き寄せる特殊技。離れてしまった相手を再度密着させてコンボ継続！', rank: 4, startup: 9, active: 7, recovery: 15, hitstun: 31, hitstop: 6, damage: 75, gaugeGain: 14, gaugeCost: 0, range: 195, pushback: -58, forwardStep: 6, hitHeight: 'MID', launchVy: -3.5, color: '#a855f7', canCancelTo: ['LIGHT', 'SUPER'] }
+        ],
+        SP2: [
+          { id: 'SP2_SHORYU', slot: 'SP2', name: '昇竜・ブレイズアッパー', shortName: '昇竜拳', cmdLabel: '→↓↘ + 攻', tag: '打ち上げ・高威力', desc: '天高く舞い上がる対空＆打ち上げ技。コンボの締めに最適。', rank: 4, startup: 6, active: 10, recovery: 22, hitstun: 35, hitstop: 9, damage: 145, gaugeGain: 18, gaugeCost: 0, range: 120, pushback: 22, forwardStep: 28, hitHeight: 'MID', launchVy: -13.5, color: '#fb7185', canCancelTo: ['SUPER'] },
+          { id: 'SP2_MULTI', slot: 'SP2', name: '雷光・百裂連撃', shortName: '雷光連撃', cmdLabel: '→↓↘ + 攻', tag: '4段ヒット・ヒット数稼ぎ', desc: '目にも留まらぬ4連続パンチを叩き込む。ヒット数とコンボ時間を大きく稼げる。', rank: 4, startup: 8, active: 16, recovery: 18, hitstun: 32, hitstop: 4, damage: 42, multiHitInterval: 4, gaugeGain: 6, gaugeCost: 0, range: 138, pushback: 14, forwardStep: 24, hitHeight: 'MID', launchVy: 0, color: '#facc15', canCancelTo: ['SUPER'] },
+          { id: 'SP2_WALL', slot: 'SP2', name: '砕破・ギガスマッシュ', shortName: '砕破叩きつけ', cmdLabel: '→↓↘ + 攻', tag: '壁バウンド誘発', desc: '相手を吹き飛ばし、画面端に激突すると跳ね返って追撃可能（壁バウンド）になる。', rank: 4, startup: 11, active: 6, recovery: 20, hitstun: 38, hitstop: 10, damage: 135, gaugeGain: 16, gaugeCost: 0, range: 142, pushback: 75, wallBounce: true, forwardStep: 24, hitHeight: 'MID', launchVy: -6.0, color: '#f97316', canCancelTo: ['SUPER'] }
+        ],
+        SP3: [
+          { id: 'SP3_TATSU', slot: 'SP3', name: '竜巻・ネオン旋風脚', shortName: '竜巻旋風脚', cmdLabel: '↓↙← + 攻', tag: '3段突進回転蹴り', desc: '回転蹴りで前進しながら3段ヒットさせる。空中ヒット時も相手を落とさず運べる。', rank: 4, startup: 8, active: 15, recovery: 18, hitstun: 30, hitstop: 5, damage: 48, multiHitInterval: 5, gaugeGain: 7, gaugeCost: 0, range: 148, pushback: 20, forwardStep: 56, hitHeight: 'MID', launchVy: -5.5, color: '#2dd4bf', canCancelTo: ['SUPER'] },
+          { id: 'SP3_BLINK', slot: 'SP3', name: '瞬影・ワープステップ', shortName: '瞬影ワープ', cmdLabel: '↓↙← + 攻', tag: '硬直ゼロ移動・追撃', desc: '相手の目の前へ一瞬で空間跳躍する移動技。打ち上げや壁バウンド後に使って最速で追撃！', rank: 4, startup: 4, active: 4, recovery: 6, hitstun: 0, hitstop: 0, damage: 0, gaugeGain: 5, gaugeCost: 0, range: 0, pushback: 0, isTeleport: true, forwardStep: 0, hitHeight: 'MID', launchVy: 0, color: '#c084fc', canCancelTo: ['LIGHT', 'MEDIUM', 'HEAVY', 'UNIQUE', 'SP1', 'SP2', 'SUPER'] },
+          { id: 'SP3_TRAP', slot: 'SP3', name: 'フォトン・トラップ設置', shortName: '光罠設置', cmdLabel: '↓↙← + 攻', tag: '時間差起爆トラップ', desc: '前方にエネルギー機雷を設置。約1秒後に自動起爆し、相手を浮かせてコンボを繋ぐ！', rank: 4, startup: 8, active: 4, recovery: 14, hitstun: 0, hitstop: 0, damage: 0, gaugeGain: 8, gaugeCost: 0, range: 0, pushback: 0, spawnsTrap: true, forwardStep: 0, hitHeight: 'MID', launchVy: 0, color: '#34d399', canCancelTo: ['LIGHT', 'MEDIUM', 'SP1', 'SP2', 'SUPER'] }
+        ],
+        SUPER: [
+          { id: 'SUP_RUSH', slot: 'SUPER', name: '超必殺・終焉連撃乱舞', shortName: '終焉乱舞', cmdLabel: '↓↓ + 攻 (50%)', tag: '5段乱舞・高ダメージ', desc: 'ゲージ50%消費。5連続の斬撃と衝撃波で特大ダメージを与える乱舞奥義。', rank: 5, startup: 7, active: 20, recovery: 22, hitstun: 40, hitstop: 6, damage: 65, multiHitInterval: 4, gaugeGain: 0, gaugeCost: 50, range: 175, pushback: 22, forwardStep: 52, hitHeight: 'MID', launchVy: -6.5, color: '#f472b6', canCancelTo: [] },
+          { id: 'SUP_BEAM', slot: 'SUPER', name: '超必殺・ギガノヴァ砲', shortName: 'ギガノヴァ砲', cmdLabel: '↓↓ + 攻 (50%)', tag: '画面端まで届く極太ビーム', desc: 'ゲージ50%消費。画面端まで貫通する極太レーザーを照射する。', rank: 5, startup: 9, active: 18, recovery: 24, hitstun: 42, hitstop: 6, damage: 78, multiHitInterval: 4, gaugeGain: 0, gaugeCost: 50, range: 520, pushback: 30, forwardStep: 10, hitHeight: 'MID', launchVy: -5.0, color: '#38bdf8', canCancelTo: [] }
+        ]
+      };
+
+      const PRESET_BUILDS = {
+        STANDARD: { name: 'スタンダード型', UNIQUE: 'U_OVERHEAD', SP1: 'SP1_HADOU', SP2: 'SP2_SHORYU', SP3: 'SP3_TATSU', SUPER: 'SUP_RUSH' },
+        AIR_JUGGLE: { name: '打ち上げ空中コンボ型', UNIQUE: 'U_LAUNCHER', SP1: 'SP1_PULL', SP2: 'SP2_WALL', SP3: 'SP3_BLINK', SUPER: 'SUP_RUSH' },
+        RUSH_MIX: { name: '突進・崩しラッシュ型', UNIQUE: 'U_SLIDE', SP1: 'SP1_RUSH', SP2: 'SP2_MULTI', SP3: 'SP3_TRAP', SUPER: 'SUP_BEAM' }
+      };
+
+      let loadout = { presetName: 'スタンダード型', UNIQUE: 'U_OVERHEAD', SP1: 'SP1_HADOU', SP2: 'SP2_SHORYU', SP3: 'SP3_TATSU', SUPER: 'SUP_RUSH' };
+      let remoteLoadout = { ...loadout };
+      let tempLoadout = { ...loadout };
+
+      function getMoveBySlot(slotKey, customLoadout = loadout) {
+        if (BASE_MOVES[slotKey]) return BASE_MOVES[slotKey];
+        const chosenId = customLoadout[slotKey];
+        const pool = CUSTOM_MOVE_POOL[slotKey];
+        if (!pool) return null;
+        return pool.find((m) => m.id === chosenId) || pool[0];
+      }
+
+      // 3. ゲーム状態
+      const LOGICAL_W = 960;
+      const LOGICAL_H = 370;
+      const LOGICAL_FLOOR_Y = 318;
+
+      const state = {
+        mode: 'TRAINING', // 'TRAINING' | 'VS' | 'ONLINE'
+        controlMode: 'CLASSIC',
+        difficulty: 'NORMAL',
+        arenaWidth: LOGICAL_W,
+        arenaHeight: LOGICAL_H,
+        floorY: LOGICAL_FLOOR_Y,
+        hitstopFrames: 0,
+        shakeTime: 0,
+        shakeIntensity: 0,
+        matchTimerFrames: 99 * 60,
+        roundOver: false,
+        roundOverCooldown: 0,
+        bestHits: Number(localStorage.getItem('nca_best_hits') || 0),
+        bestTime: Number(localStorage.getItem('nca_best_time') || 0),
+        challengeIdx: 0,
+        challengeProgress: 0,
+        keys: {},
+        stickDragging: false,
+        stickNormX: 0,
+        stickNormY: 0,
+        padDir: 5,
+        currentDir: 5,
+        inputTapeLog: [],
+        frameCount: 0,
+        pendingLocalAction: null,
+        projectiles: [],
+        traps: [],
+        particles: [],
+        popups: [],
+        afterimages: []
+      };
+
+      function createFighter(isPlayer1, x, fighterLoadout) {
+        return {
+          isPlayer1,
+          loadout: fighterLoadout,
+          x,
+          y: state.floorY,
+          vy: 0,
+          vx: 0,
+          facing: isPlayer1 ? 1 : -1,
+          crouching: false,
+          hp: 1000,
+          maxHp: 1000,
+          gauge: isPlayer1 ? 50 : 50,
+          maxGauge: 100,
+          state: 'IDLE',
+          stateFrame: 0,
+          currentMove: null,
+          currentSlot: null,
+          hasHitCurrentMove: false,
+          multiHitCount: 0,
+          wallBounceUsed: false,
+          hitstunTotal: 0,
+          hitstunRemaining: 0,
+          comboCount: 0,
+          comboDamage: 0,
+          comboStartFrame: 0,
+          comboDuration: 0,
+          comboHistory: [],
+          dirHistory: [],
+          inputBuffer: null,
+          currentRelDir: 5,
+          aiTimer: 0,
+          aiAction: 'IDLE'
+        };
+      }
+
+      let p1 = createFighter(true, 260, loadout);
+      let p2 = createFighter(false, 700, loadout);
+
+      function getControlledFighter() {
+        return (state.mode === 'ONLINE' && p2p.role === 'guest') ? p2 : p1;
+      }
+
+      // 4. DOM要素
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+      const arenaSection = document.getElementById('arenaSection');
+      const arenaFullscreenBtn = document.getElementById('arenaFullscreenBtn');
+      const hitstopIndicator = document.getElementById('hitstopIndicator');
+
+      const ui = {
+        ctrlClassicBtn: document.getElementById('ctrlClassicBtn'),
+        ctrlModernBtn: document.getElementById('ctrlModernBtn'),
+        openLoadoutBtn: document.getElementById('openLoadoutBtn'),
+        quickEditLoadoutBtn: document.getElementById('quickEditLoadoutBtn'),
+        loadoutModal: document.getElementById('loadoutModal'),
+        closeLoadoutBtn: document.getElementById('closeLoadoutBtn'),
+        applyLoadoutBtn: document.getElementById('applyLoadoutBtn'),
+        loadoutSlotsContainer: document.getElementById('loadoutSlotsContainer'),
+        equippedBarList: document.getElementById('equippedBarList'),
+        currentBuildName: document.getElementById('currentBuildName'),
+        modeTrainBtn: document.getElementById('modeTrainBtn'),
+        modeVsBtn: document.getElementById('modeVsBtn'),
+        modeOnlineBtn: document.getElementById('modeOnlineBtn'),
+        difficultyGroup: document.getElementById('difficultyGroup'),
+        onlineLobbyPanel: document.getElementById('onlineLobbyPanel'),
+        onlineRoleBadge: document.getElementById('onlineRoleBadge'),
+        onlinePingText: document.getElementById('onlinePingText'),
+        createRoomBtn: document.getElementById('createRoomBtn'),
+        joinCodeInput: document.getElementById('joinCodeInput'),
+        joinRoomBtn: document.getElementById('joinRoomBtn'),
+        disconnectOnlineBtn: document.getElementById('disconnectOnlineBtn'),
+        inviteUrlBox: document.getElementById('inviteUrlBox'),
+        inviteUrlInput: document.getElementById('inviteUrlInput'),
+        copyInviteUrlBtn: document.getElementById('copyInviteUrlBtn'),
+        onlineStatusMsg: document.getElementById('onlineStatusMsg'),
+        diffBtns: document.querySelectorAll('.diff-btn'),
+        openTutorialBtn: document.getElementById('openTutorialBtn'),
+        closeTutorialBtn: document.getElementById('closeTutorialBtn'),
+        startPracticeBtn: document.getElementById('startPracticeBtn'),
+        tutorialModal: document.getElementById('tutorialModal'),
+        resetMatchBtn: document.getElementById('resetMatchBtn'),
+        soundToggleBtn: document.getElementById('soundToggleBtn'),
+        p1NameLabel: document.getElementById('p1NameLabel'),
+        p1HpBar: document.getElementById('p1HpBar'),
+        p1HpText: document.getElementById('p1HpText'),
+        p1GaugeBar: document.getElementById('p1GaugeBar'),
+        p1GaugeText: document.getElementById('p1GaugeText'),
+        p2HpBar: document.getElementById('p2HpBar'),
+        p2HpText: document.getElementById('p2HpText'),
+        p2NameLabel: document.getElementById('p2NameLabel'),
+        hitstunBar: document.getElementById('hitstunBar'),
+        hitstunFramesText: document.getElementById('hitstunFramesText'),
+        modeBadge: document.getElementById('modeBadge'),
+        matchTimer: document.getElementById('matchTimer'),
+        bestComboHud: document.getElementById('bestComboHud'),
+        bestTimeHud: document.getElementById('bestTimeHud'),
+        inputHistoryTape: document.getElementById('inputHistoryTape'),
+        lastCommandDetected: document.getElementById('lastCommandDetected'),
+        currentMoveName: document.getElementById('currentMoveName'),
+        cancelStateBadge: document.getElementById('cancelStateBadge'),
+        scalingText: document.getElementById('scalingText'),
+        repeatPenaltyText: document.getElementById('repeatPenaltyText'),
+        enemyAirStateText: document.getElementById('enemyAirStateText'),
+        comboDisplayBox: document.getElementById('comboDisplayBox'),
+        comboCountNum: document.getElementById('comboCountNum'),
+        comboDurationNum: document.getElementById('comboDurationNum'),
+        comboDamageNum: document.getElementById('comboDamageNum'),
+        comboGradeText: document.getElementById('comboGradeText'),
+        moveHistoryList: document.getElementById('moveHistoryList'),
+        centerBanner: document.getElementById('centerBanner'),
+        centerBannerTitle: document.getElementById('centerBannerTitle'),
+        centerBannerSub: document.getElementById('centerBannerSub'),
+        challengeIndexLabel: document.getElementById('challengeIndexLabel'),
+        challengeTitle: document.getElementById('challengeTitle'),
+        challengeSteps: document.getElementById('challengeSteps'),
+        challengeStatusText: document.getElementById('challengeStatusText'),
+        prevChallengeBtn: document.getElementById('prevChallengeBtn'),
+        nextChallengeBtn: document.getElementById('nextChallengeBtn'),
+        btnBurst: document.getElementById('btnBurst'),
+        btnUniqueTitle: document.getElementById('btnUniqueTitle'),
+        btnUniqueSub: document.getElementById('btnUniqueSub'),
+        stickNeutralIndicator: document.getElementById('stickNeutralIndicator'),
+        stickNumpadText: document.getElementById('stickNumpadText'),
+        joystickZone: document.getElementById('joystickZone'),
+        joystickKnob: document.getElementById('joystickKnob'),
+        stickShaftLine: document.getElementById('stickShaftLine'),
+        commandReadyNav: document.getElementById('commandReadyNav'),
+        commandReadyTitle: document.getElementById('commandReadyTitle'),
+        commandReadyHint: document.getElementById('commandReadyHint'),
+        navInputBufferBadge: document.getElementById('navInputBufferBadge')
+      };
+
+      // 5. P2P通信インスタンス初期化（オンラインモード選択時のみ起動）
+      const p2p = new NeonP2PNet({
+        onStatus: (msg) => {
+          ui.onlineStatusMsg.className = 'text-xs font-bold text-amber-200';
+          ui.onlineStatusMsg.textContent = msg;
+        },
+        onError: (errMsg) => {
+          ui.onlineStatusMsg.className = 'text-xs font-bold text-rose-400';
+          ui.onlineStatusMsg.textContent = `⚠️ ${errMsg}`;
+          ui.onlineRoleBadge.textContent = '接続エラー';
+        },
+        onRoomCreated: (code, url) => {
+          ui.onlineRoleBadge.textContent = `ホスト募集中 (部屋: ${code})`;
+          ui.inviteUrlInput.value = url;
+          ui.inviteUrlBox.classList.remove('hidden');
+          ui.disconnectOnlineBtn.classList.remove('hidden');
+          ui.onlineStatusMsg.className = 'text-xs font-bold text-cyan-300';
+          ui.onlineStatusMsg.textContent = '招待URLを発行しました！相手にURLを送ってください（待機中もコンボ練習できます）。';
+        },
+        onMatchStart: (role, peerLoadout) => {
+          remoteLoadout = peerLoadout || { ...loadout };
+          state.mode = 'ONLINE';
+          state.difficulty = 'NORMAL'; // オンラインはルール完全統一
+          ui.onlineRoleBadge.textContent = role === 'host' ? '接続完了 (あなたは 1P / 左)' : '接続完了 (あなたは 2P / 右)';
+          ui.onlineStatusMsg.className = 'text-xs font-bold text-emerald-300';
+          ui.onlineStatusMsg.textContent = 'P2P対戦中！相手の技構成と同期しました。';
+          ui.disconnectOnlineBtn.classList.remove('hidden');
+          ui.inviteUrlBox.classList.add('hidden');
+          ui.modeBadge.textContent = 'ONLINE 1v1';
+          ui.p1NameLabel.textContent = role === 'host' ? '1P (YOU)' : '1P (HOST)';
+          ui.p2NameLabel.textContent = role === 'guest' ? '2P (YOU)' : '2P (GUEST)';
+          resizeCanvas();
+          resetRound(true);
+          sound.playSuccess();
+          showCenterBanner('P2P MATCH START!!', role === 'host' ? 'あなたは左側 (1P) です' : 'あなたは右側 (2P) です', 1800);
+        },
+        onPingUpdate: (ms) => {
+          ui.onlinePingText.textContent = `PING: ${ms}ms`;
+        },
+        onDisconnected: (msg) => {
+          ui.onlineStatusMsg.className = 'text-xs font-bold text-rose-400';
+          ui.onlineStatusMsg.textContent = `⚠️ ${msg}`;
+          ui.onlineRoleBadge.textContent = '切断されました';
+          showCenterBanner('DISCONNECTED', msg, 2400);
+          switchToTrainingMode();
+        }
+      });
+
+      function resizeCanvas() {
+        const rect = canvasWrapper.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+
+        if (state.mode === 'ONLINE') {
+          // オンライン対戦中は端末画面幅に関わらず論理座標(960x370)を厳密固定して同期ずれを防止
+          state.arenaWidth = LOGICAL_W;
+          state.arenaHeight = LOGICAL_H;
+          state.floorY = LOGICAL_FLOOR_Y;
+          ctx.setTransform((rect.width / LOGICAL_W) * dpr, 0, 0, (rect.height / LOGICAL_H) * dpr, 0, 0);
+        } else {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          state.arenaWidth = rect.width;
+          state.arenaHeight = rect.height;
+          state.floorY = rect.height - 46;
+        }
+
+        if (p1.y > state.floorY) p1.y = state.floorY;
+        if (p2.y > state.floorY) p2.y = state.floorY;
+        p1.x = Math.min(Math.max(p1.x, 50), state.arenaWidth - 50);
+        p2.x = Math.min(Math.max(p2.x, 50), state.arenaWidth - 50);
+      }
+      window.addEventListener('resize', resizeCanvas);
+
+      // 6. 装備バー＆ロードアウトUI
+      function syncEquippedUI() {
+        const uMove = getMoveBySlot('UNIQUE', loadout);
+        const sp1 = getMoveBySlot('SP1', loadout);
+        const sp2 = getMoveBySlot('SP2', loadout);
+        const sp3 = getMoveBySlot('SP3', loadout);
+        const sup = getMoveBySlot('SUPER', loadout);
+
+        ui.currentBuildName.textContent = loadout.presetName;
+        ui.btnUniqueTitle.textContent = uMove.shortName;
+        ui.btnUniqueSub.textContent = `${uMove.tag.split('・')[0]}`;
+
+        document.querySelectorAll('.shortcut-sp-btn').forEach((btn) => {
+          const slot = btn.getAttribute('data-shortcut');
+          const m = getMoveBySlot(slot, loadout);
+          if (m) btn.textContent = `${m.cmdLabel} ${m.shortName}`;
+        });
+
+        const items = [
+          { slot: 'UNIQUE', label: '特殊(→+中)', move: uMove, badgeColor: 'border-amber-400/60 text-amber-300' },
+          { slot: 'SP1', label: '↓↘→+攻', move: sp1, badgeColor: 'border-cyan-400/60 text-cyan-300' },
+          { slot: 'SP2', label: '→↓↘+攻', move: sp2, badgeColor: 'border-rose-400/60 text-rose-300' },
+          { slot: 'SP3', label: '↓↙←+攻', move: sp3, badgeColor: 'border-teal-400/60 text-teal-300' },
+          { slot: 'SUPER', label: '↓↓+攻(50%)', move: sup, badgeColor: 'border-fuchsia-400/60 text-fuchsia-300' }
+        ];
+
+        ui.equippedBarList.innerHTML = '';
+        items.forEach((it) => {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.className = `px-2 py-0.5 rounded-md bg-slate-950 hover:bg-slate-800 border ${it.badgeColor} flex items-center gap-1.5 text-[11px] transition cursor-pointer`;
+          el.innerHTML = `<span class="font-mono text-[10px] text-slate-400">${it.label}</span><strong class="font-bold">${it.move.shortName}</strong>`;
+          el.addEventListener('click', () => {
+            sound.init();
+            queueLocalAction(it.slot === 'UNIQUE' ? 'UNIQUE_BTN' : it.slot);
+          });
+          ui.equippedBarList.appendChild(el);
+        });
+      }
+
+      function renderLoadoutModal() {
+        const slotMeta = [
+          { key: 'UNIQUE', title: '特殊技スロット（→ + 中ボタン / Uキー）' },
+          { key: 'SP1', title: '必殺技 1 スロット（波動コマンド：↓ ↘ → + 攻撃）' },
+          { key: 'SP2', title: '必殺技 2 スロット（昇竜コマンド：→ ↓ ↘ + 攻撃）' },
+          { key: 'SP3', title: '必殺技 3 スロット（竜巻コマンド：↓ ↙ ← + 攻撃）' },
+          { key: 'SUPER', title: '超必殺技スロット（真空コマンド：↓ ↓ + 攻撃 / ゲージ50%消費）' }
+        ];
+        ui.loadoutSlotsContainer.innerHTML = '';
+        slotMeta.forEach((sm) => {
+          const section = document.createElement('div');
+          section.className = 'p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2';
+          section.innerHTML = `<div class="text-xs font-bold text-slate-200">${sm.title}</div>`;
+          const grid = document.createElement('div');
+          grid.className = 'grid grid-cols-1 md:grid-cols-3 gap-2';
+
+          CUSTOM_MOVE_POOL[sm.key].forEach((move) => {
+            const isSelected = tempLoadout[sm.key] === move.id;
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = `p-2.5 rounded-xl border text-left transition flex flex-col justify-between gap-1 ${
+              isSelected ? 'bg-fuchsia-950/50 border-fuchsia-400 ring-2 ring-fuchsia-400/50' : 'bg-slate-900/90 border-slate-700/80 hover:border-slate-500'
+            }`;
+            card.innerHTML = `
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-black text-xs sm:text-sm" style="color:${move.color}">${move.name}</span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-slate-200">${move.tag}</span>
+              </div>
+              <p class="text-[11px] text-slate-300 leading-snug">${move.desc}</p>
+              <div class="pt-1 border-t border-slate-800/80 flex items-center justify-between text-[10px] font-arcade text-slate-400">
+                <span>発生:${move.startup}F / 硬直:${move.recovery}F</span>
+                <span>のけぞり:${move.hitstun}F</span>
+              </div>
+            `;
+            card.addEventListener('click', () => {
+              tempLoadout[sm.key] = move.id;
+              tempLoadout.presetName = 'カスタム構成';
+              renderLoadoutModal();
+            });
+            grid.appendChild(card);
+          });
+          section.appendChild(grid);
+          ui.loadoutSlotsContainer.appendChild(section);
+        });
+      }
+
+      // 7. 実践課題
+      function getDynamicChallenges() {
+        const uMove = getMoveBySlot('UNIQUE', loadout);
+        const sp1 = getMoveBySlot('SP1', loadout);
+        const sp2 = getMoveBySlot('SP2', loadout);
+        const sp3 = getMoveBySlot('SP3', loadout);
+        const sup = getMoveBySlot('SUPER', loadout);
+        return [
+          { title: `基本コマンド連携：弱 → 中 → 強 → ${sp1.shortName}`, steps: ['LIGHT', 'MEDIUM', 'HEAVY', 'SP1'], labels: ['弱', '中', '強', `↓↘→ ${sp1.shortName}`] },
+          { title: `特殊技＆昇竜コマンド：中 → ${uMove.shortName} → ${sp2.shortName}`, steps: ['MEDIUM', 'UNIQUE', 'SP2'], labels: ['中', uMove.cmdLabel, `→↓↘ ${sp2.shortName}`] },
+          { title: `強制解除ループ：強 → ${sp3.shortName} → 強制解除 → 弱 → 中 → ${sp2.shortName}`, steps: ['HEAVY', 'SP3', 'QUICK_CANCEL', 'LIGHT', 'MEDIUM', 'SP2'], labels: ['強', `↓↙← ${sp3.shortName}`, '強制解除', '弱', '中', `→↓↘ ${sp2.shortName}`] },
+          { title: `超必殺フィニッシュ：弱 → 中 → 強 → ${sup.shortName}`, steps: ['LIGHT', 'MEDIUM', 'HEAVY', 'SUPER'], labels: ['弱', '中', '強', `↓↓ ${sup.shortName}`] }
+        ];
+      }
+
+      function renderChallengeUI() {
+        const challenges = getDynamicChallenges();
+        if (state.challengeIdx >= challenges.length) state.challengeIdx = 0;
+        const ch = challenges[state.challengeIdx];
+        ui.challengeIndexLabel.textContent = `${state.challengeIdx + 1}/${challenges.length}`;
+        ui.challengeTitle.textContent = ch.title;
+        ui.challengeSteps.innerHTML = '';
+        ch.labels.forEach((lbl, idx) => {
+          const badge = document.createElement('span');
+          const done = idx < state.challengeProgress;
+          const current = idx === state.challengeProgress;
+          badge.className = `px-2 py-0.5 rounded font-bold text-[11px] border ${
+            done ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+              : current ? 'bg-amber-400/25 border-amber-300 text-amber-200 ring-1 ring-amber-300/60'
+              : 'bg-slate-900 border-slate-700 text-slate-400'
+          }`;
+          badge.textContent = lbl;
+          ui.challengeSteps.appendChild(badge);
+          if (idx < ch.labels.length - 1) {
+            const arr = document.createElement('span');
+            arr.className = 'text-slate-500 text-[10px]';
+            arr.textContent = '→';
+            ui.challengeSteps.appendChild(arr);
+          }
+        });
+      }
+
+      function resetChallengeProgress() {
+        state.challengeProgress = 0;
+        ui.challengeStatusText.textContent = 'コマンドで順番に当てよう！';
+        ui.challengeStatusText.className = 'text-xs font-bold text-cyan-300';
+        renderChallengeUI();
+      }
+
+      function advanceChallenge(actionSlot) {
+        if (state.mode === 'ONLINE') return;
+        const challenges = getDynamicChallenges();
+        const ch = challenges[state.challengeIdx];
+        const expected = ch.steps[state.challengeProgress];
+        if (!expected) return;
+        if (actionSlot === expected) {
+          state.challengeProgress++;
+          if (state.challengeProgress >= ch.steps.length) {
+            ui.challengeStatusText.textContent = '課題クリア!! 次の課題へ';
+            ui.challengeStatusText.className = 'text-xs font-black text-emerald-300';
+            sound.playSuccess();
+            spawnPopup(p1.x, p1.y - 145, 'CHALLENGE CLEAR!!', '#34d399', 18);
+            setTimeout(() => {
+              state.challengeIdx = (state.challengeIdx + 1) % challenges.length;
+              resetChallengeProgress();
+            }, 1300);
+          } else {
+            ui.challengeStatusText.textContent = `GOOD! 次は「${ch.labels[state.challengeProgress]}」`;
+            ui.challengeStatusText.className = 'text-xs font-bold text-amber-300';
+            renderChallengeUI();
+          }
+        } else if (actionSlot !== 'QUICK_CANCEL' && actionSlot !== 'DASH' && state.challengeProgress > 0 && p1.comboCount === 0) {
+          resetChallengeProgress();
+        }
+      }
+
+      // 8. 入力履歴・ジョイスティック・コマンド認識（1P/2P共通パイプライン）
+      const DIR_ICONS = { 5: '●', 6: '→', 4: '←', 2: '↓', 8: '↑', 3: '↘', 1: '↙', 9: '↗', 7: '↖' };
+
+      function pushInputLog(icon, label, color = '#e2e8f0') {
+        state.inputTapeLog.unshift({ icon, label, color });
+        if (state.inputTapeLog.length > 9) state.inputTapeLog.pop();
+        ui.inputHistoryTape.innerHTML = '';
+        state.inputTapeLog.forEach((item, index) => {
+          const row = document.createElement('div');
+          row.className = `flex items-center justify-between px-1.5 py-0.5 rounded ${
+            index === 0 ? 'bg-slate-800/90 border border-cyan-500/30' : 'bg-slate-900/50 opacity-80'
+          }`;
+          row.innerHTML = `<span class="font-bold" style="color:${item.color}">${item.icon}</span><span class="text-[11px] text-slate-200 truncate ml-1.5">${item.label}</span>`;
+          ui.inputHistoryTape.appendChild(row);
+        });
+      }
+
+      function computeLocalRelativeDirection(fighter) {
+        let rawX = 0;
+        let rawY = 0;
+        if (state.stickDragging && state.padDir !== 5) {
+          const d = state.padDir;
+          if (d === 3 || d === 6 || d === 9) rawX = 1;
+          else if (d === 1 || d === 4 || d === 7) rawX = -1;
+          if (d === 7 || d === 8 || d === 9) rawY = 1;
+          else if (d === 1 || d === 2 || d === 3) rawY = -1;
+        } else {
+          const left = state.keys['ArrowLeft'] || state.keys['KeyA'];
+          const right = state.keys['ArrowRight'] || state.keys['KeyD'];
+          const down = state.keys['ArrowDown'] || state.keys['KeyS'];
+          const up = state.keys['ArrowUp'] || state.keys['KeyW'];
+          if (right && !left) rawX = 1;
+          else if (left && !right) rawX = -1;
+          if (up && !down) rawY = 1;
+          else if (down && !up) rawY = -1;
+        }
+        const relX = rawX * fighter.facing;
+        if (rawY === -1) return relX === 1 ? 3 : relX === -1 ? 1 : 2;
+        if (rawY === 1) return relX === 1 ? 9 : relX === -1 ? 7 : 8;
+        return relX === 1 ? 6 : relX === -1 ? 4 : 5;
+      }
+
+      function updateJoystickVisuals(relDir) {
+        let visX = state.stickNormX;
+        let visY = state.stickNormY;
+        if (!state.stickDragging) {
+          const left = state.keys['ArrowLeft'] || state.keys['KeyA'];
+          const right = state.keys['ArrowRight'] || state.keys['KeyD'];
+          const down = state.keys['ArrowDown'] || state.keys['KeyS'];
+          const up = state.keys['ArrowUp'] || state.keys['KeyW'];
+          let kx = (right ? 1 : 0) - (left ? 1 : 0);
+          let ky = (down ? 1 : 0) - (up ? 1 : 0);
+          if (kx !== 0 && ky !== 0) { kx *= 0.7071; ky *= 0.7071; }
+          visX = kx; visY = ky;
+        }
+        const offsetX = visX * 42;
+        const offsetY = visY * 42;
+        ui.joystickKnob.style.transform = `translate(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px)`;
+        ui.stickShaftLine.setAttribute('x2', (80 + offsetX).toFixed(1));
+        ui.stickShaftLine.setAttribute('y2', (80 + offsetY).toFixed(1));
+        ui.joystickKnob.classList.toggle('active-diag', [1, 3, 7, 9].includes(relDir));
+        ui.stickNeutralIndicator.textContent = DIR_ICONS[relDir] || '●';
+        ui.stickNumpadText.textContent = String(relDir);
+      }
+
+      function matchCommandSequenceFor(fighter, patternGroups, windowFrames) {
+        const minFrame = state.frameCount - windowFrames;
+        const recent = fighter.dirHistory.filter((h) => h.frame >= minFrame).map((h) => h.dir);
+        if (recent.length === 0) return false;
+        let pIdx = 0;
+        for (let i = 0; i < recent.length; i++) {
+          if (patternGroups[pIdx].includes(recent[i])) {
+            pIdx++;
+            if (pIdx >= patternGroups.length) return true;
+          }
+        }
+        return false;
+      }
+
+      function detectPendingCommandFor(fighter, win) {
+        const isDoubleDown = matchCommandSequenceFor(fighter, [[1, 2, 3], [5, 4, 6, 8], [1, 2, 3]], win + 5);
+        const isShinku = matchCommandSequenceFor(fighter, [[2], [3, 6], [2], [3, 6]], win + 8);
+        if ((isDoubleDown || isShinku) && fighter.gauge >= 50) return { slot: 'SUPER', cmdLabel: '↓↓+攻' };
+
+        const isShoryu = matchCommandSequenceFor(fighter, [[6], [1, 2, 3], [3, 6]], win + 2);
+        if (isShoryu && [2, 3, 6].includes(fighter.currentRelDir)) return { slot: 'SP2', cmdLabel: '→↓↘+攻' };
+
+        const isHadou = matchCommandSequenceFor(fighter, [[1, 2, 3], [3, 6]], win + 2);
+        if (isHadou && (fighter.currentRelDir === 6 || fighter.currentRelDir === 3)) return { slot: 'SP1', cmdLabel: '↓↘→+攻' };
+
+        const isTatsu = matchCommandSequenceFor(fighter, [[1, 2, 3], [1, 4]], win + 2);
+        if (isTatsu && (fighter.currentRelDir === 4 || fighter.currentRelDir === 1)) return { slot: 'SP3', cmdLabel: '↓↙←+攻' };
+
+        return null;
+      }
+
+      function updateCommandReadyNav() {
+        const myFighter = getControlledFighter();
+        const win = DIFFICULTY_CONFIG[state.difficulty].commandWindowFrames + 4;
+        const candidate = state.controlMode === 'CLASSIC' ? detectPendingCommandFor(myFighter, win) : null;
+        if (candidate) {
+          const m = getMoveBySlot(candidate.slot, loadout);
+          ui.commandReadyNav.className = 'p-2 rounded-xl bg-amber-950/60 border border-amber-400 shadow-lg transition';
+          ui.navInputBufferBadge.textContent = 'OK! 攻撃押下';
+          ui.navInputBufferBadge.className = 'font-arcade text-[9px] font-black text-amber-300 animate-pulse';
+          ui.commandReadyTitle.textContent = `★ ${m ? m.name : candidate.slot}`;
+          ui.commandReadyTitle.style.color = m ? m.color : '#fbbf24';
+          ui.commandReadyHint.textContent = `成立中 (${candidate.cmdLabel}) → 弱/中/強どれでも発動！`;
+        } else {
+          ui.commandReadyNav.className = 'p-2 rounded-xl bg-slate-950/90 border border-cyan-500/35 transition';
+          ui.navInputBufferBadge.textContent = myFighter.currentRelDir === 5 ? 'NEUTRAL' : `DIR:${myFighter.currentRelDir}`;
+          ui.navInputBufferBadge.className = 'font-arcade text-[9px] text-cyan-300';
+          const sp1 = getMoveBySlot('SP1', loadout);
+          const sp2 = getMoveBySlot('SP2', loadout);
+          ui.commandReadyTitle.textContent = 'レバー回転でコマンド待機';
+          ui.commandReadyTitle.style.color = '#f8fafc';
+          ui.commandReadyHint.textContent = `↓↘→:${sp1.shortName} / →↓↘:${sp2.shortName}`;
+        }
+      }
+
+      function resolveCommandForFighter(fighter, baseBtnSlot, isModernMode) {
+        const win = DIFFICULTY_CONFIG[state.difficulty].commandWindowFrames;
+        if (isModernMode && baseBtnSlot === 'UNIQUE_BTN') {
+          if ([6, 3, 9].includes(fighter.currentRelDir)) return { slot: 'SP2', cmdLabel: '前+必殺' };
+          if ([4, 1, 7].includes(fighter.currentRelDir)) return { slot: 'SP3', cmdLabel: '後+必殺' };
+          if (fighter.currentRelDir === 2) return { slot: 'SUPER', cmdLabel: '下+超必殺' };
+          return { slot: 'SP1', cmdLabel: 'N+必殺' };
+        }
+        if (!isModernMode) {
+          const cmdMatch = detectPendingCommandFor(fighter, win);
+          if (cmdMatch) {
+            fighter.dirHistory = [];
+            return cmdMatch;
+          }
+        }
+        if (baseBtnSlot === 'UNIQUE_BTN') return { slot: 'UNIQUE', cmdLabel: '特殊ボタン' };
+        if (baseBtnSlot === 'MEDIUM' && fighter.currentRelDir === 6) return { slot: 'UNIQUE', cmdLabel: '→+中' };
+        if (baseBtnSlot === 'MEDIUM' && [1, 2, 3].includes(fighter.currentRelDir)) return { slot: 'CROUCH_MEDIUM', cmdLabel: '↓+中' };
+        return { slot: baseBtnSlot, cmdLabel: baseBtnSlot };
+      }
+
+      function queueLocalAction(rawAction) {
+        // オンラインモード時は現代コマンド方式なら直接スロット変換して送信、クラシックは生ボタン送信
+        let actionToQueue = rawAction;
+        if (state.controlMode === 'MODERN' && ['LIGHT', 'MEDIUM', 'HEAVY', 'UNIQUE_BTN'].includes(rawAction)) {
+          const resolved = resolveCommandForFighter(getControlledFighter(), rawAction, true);
+          actionToQueue = resolved.slot;
+        }
+        state.pendingLocalAction = actionToQueue;
+      }
+
+      function applyInputToFighter(fighter, relDir, rawAction, isLocalViewer) {
+        if (relDir !== fighter.currentRelDir) {
+          fighter.currentRelDir = relDir;
+          if (relDir !== 5) {
+            fighter.dirHistory.push({ dir: relDir, frame: state.frameCount });
+            if (fighter.dirHistory.length > 28) fighter.dirHistory.shift();
+            if (isLocalViewer) {
+              const labelMap = { 6: '前', 4: '後/守', 2: '下', 8: '上', 3: '右下(↘)', 1: '左下(↙)', 9: '右上(↗)', 7: '左上(↖)' };
+              pushInputLog(DIR_ICONS[relDir], labelMap[relDir] || '方向', [1, 3].includes(relDir) ? '#fbbf24' : '#94a3b8');
+            }
+          }
+        }
+
+        if (rawAction) {
+          const diff = DIFFICULTY_CONFIG[state.difficulty];
+          if (['LIGHT', 'MEDIUM', 'HEAVY', 'UNIQUE_BTN'].includes(rawAction)) {
+            const resolved = resolveCommandForFighter(fighter, rawAction, false);
+            const move = getMoveBySlot(resolved.slot, fighter.loadout);
+            if (isLocalViewer) {
+              const btnIcon = rawAction === 'LIGHT' ? '弱' : rawAction === 'MEDIUM' ? '中' : rawAction === 'HEAVY' ? '強' : '特';
+              pushInputLog(btnIcon, move ? move.shortName : resolved.slot, move ? move.color : '#38bdf8');
+              if (move && move.rank >= 3) ui.lastCommandDetected.textContent = resolved.cmdLabel;
+            }
+            fighter.inputBuffer = { slot: resolved.slot, timer: diff.bufferFrames };
+          } else if (['SP1', 'SP2', 'SP3', 'SUPER', 'UNIQUE', 'CROUCH_MEDIUM'].includes(rawAction)) {
+            const move = getMoveBySlot(rawAction, fighter.loadout);
+            if (isLocalViewer) {
+              pushInputLog('★', move ? move.shortName : rawAction, move ? move.color : '#f472b6');
+              ui.lastCommandDetected.textContent = move ? move.cmdLabel : rawAction;
+            }
+            fighter.inputBuffer = { slot: rawAction, timer: diff.bufferFrames };
+          } else {
+            fighter.inputBuffer = { slot: rawAction, timer: diff.bufferFrames };
+          }
+        }
+      }
+
+      // 9. エフェクト・戦闘物理
+      function spawnParticles(x, y, color, count = 14, speedScale = 1) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = (2 + Math.random() * 6) * speedScale;
+          state.particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 1.2, life: 16 + Math.floor(Math.random() * 14), maxLife: 30, size: 2.5 + Math.random() * 4, color });
+        }
+      }
+
+      function spawnPopup(x, y, text, color = '#fbbf24', size = 16) {
+        state.popups.push({ x, y, vy: -1.4, text, color, size, life: 44, maxLife: 44 });
+      }
+
+      function triggerShake(intensity = 6, frames = 8) {
+        state.shakeIntensity = Math.max(state.shakeIntensity, intensity);
+        state.shakeTime = Math.max(state.shakeTime, frames);
+      }
+
+      function showCenterBanner(title, sub, durationMs = 1800) {
+        ui.centerBannerTitle.textContent = title;
+        ui.centerBannerSub.textContent = sub;
+        ui.centerBanner.classList.remove('hidden');
+        clearTimeout(showCenterBanner._timer);
+        showCenterBanner._timer = setTimeout(() => ui.centerBanner.classList.add('hidden'), durationMs);
+      }
+
+      function resetRound(fullReset = true) {
+        const p2Loadout = state.mode === 'ONLINE' ? remoteLoadout : loadout;
+        p1 = createFighter(true, Math.max(120, state.arenaWidth * 0.28), { ...loadout });
+        p2 = createFighter(false, Math.min(state.arenaWidth - 120, state.arenaWidth * 0.72), { ...p2Loadout });
+        if (state.mode === 'TRAINING') p1.gauge = 100;
+
+        state.hitstopFrames = 0;
+        canvasWrapper.classList.remove('hitstop-active');
+        hitstopIndicator.classList.add('hidden');
+        state.shakeTime = 0;
+        state.matchTimerFrames = 99 * 60;
+        state.roundOver = false;
+        state.pendingLocalAction = null;
+        state.projectiles = [];
+        state.traps = [];
+        state.particles = [];
+        state.popups = [];
+        state.afterimages = [];
+        resetChallengeProgress();
+        updateMoveHistoryUI();
+        if (fullReset) ui.centerBanner.classList.add('hidden');
+      }
+
+      function switchToTrainingMode() {
+        p2p.destroy();
+        state.mode = 'TRAINING';
+        ui.modeTrainBtn.className = 'px-2.5 py-1 rounded-md font-bold transition bg-cyan-500 text-slate-950 shadow';
+        ui.modeVsBtn.className = 'px-2.5 py-1 rounded-md font-bold transition text-slate-300 hover:text-white';
+        ui.modeOnlineBtn.className = 'px-2.5 py-1 rounded-md font-bold transition text-emerald-300 hover:text-white flex items-center gap-1';
+        ui.onlineLobbyPanel.classList.add('hidden');
+        ui.difficultyGroup.classList.remove('opacity-40', 'pointer-events-none');
+        ui.modeBadge.textContent = 'ENDLESS';
+        ui.p1NameLabel.textContent = '1P STRIKER';
+        ui.p2NameLabel.textContent = 'TRAINING DUMMY';
+        resizeCanvas();
+        resetRound(true);
+      }
+
+      function canFighterCancelInto(fighter, nextSlot) {
+        if (fighter.state !== 'ATTACK' || !fighter.currentMove) return false;
+        const isUtilityMove = fighter.currentMove.isTeleport || fighter.currentMove.spawnsTrap;
+        if (!fighter.hasHitCurrentMove && !isUtilityMove) return false;
+        return fighter.currentMove.canCancelTo.includes(nextSlot);
+      }
+
+      function performQuickCancel(fighter) {
+        if (fighter.gauge < 25) return false;
+        if (fighter.state === 'ATTACK' || fighter.state === 'DASH') {
+          fighter.gauge = Math.max(0, fighter.gauge - 25);
+          fighter.state = 'IDLE';
+          fighter.stateFrame = 0;
+          fighter.currentMove = null;
+          fighter.hasHitCurrentMove = false;
+          sound.playCancel();
+          spawnParticles(fighter.x, fighter.y - 56, '#fbbf24', 24, 1.3);
+          spawnPopup(fighter.x, fighter.y - 125, 'QUICK CANCEL!!', '#fbbf24', 18);
+          triggerShake(5, 6);
+          if (fighter === getControlledFighter()) {
+            pushInputLog('🔥', '強制解除', '#fbbf24');
+            advanceChallenge('QUICK_CANCEL');
+          }
+          return true;
+        }
+        return false;
+      }
+
+      function performDash(fighter, dir) {
+        if (fighter.state !== 'IDLE' && fighter.state !== 'WALK' && fighter.state !== 'CROUCH') return false;
+        fighter.state = 'DASH';
+        fighter.stateFrame = 0;
+        fighter.facing = dir;
+        fighter.vx = dir * 14.0;
+        sound.playDash();
+        spawnParticles(fighter.x, fighter.y - 15, '#38bdf8', 8, 0.7);
+        if (fighter === getControlledFighter()) {
+          pushInputLog('⚡', 'ステップ', '#38bdf8');
+          advanceChallenge('DASH');
+        }
+        return true;
+      }
+
+      function startAttackBySlot(fighter, opponent, slotId) {
+        const move = getMoveBySlot(slotId, fighter.loadout);
+        if (!move) return false;
+        if (fighter.gauge < move.gaugeCost) {
+          if (fighter === getControlledFighter()) spawnPopup(fighter.x, fighter.y - 115, 'GAUGE不足 (50%必要)', '#94a3b8', 13);
+          return false;
+        }
+        const isNeutral = fighter.state === 'IDLE' || fighter.state === 'WALK' || fighter.state === 'CROUCH' || (fighter.state === 'DASH' && fighter.stateFrame >= 5);
+        const isCancel = canFighterCancelInto(fighter, slotId);
+        if (!isNeutral && !isCancel) return false;
+
+        fighter.facing = opponent.x >= fighter.x ? 1 : -1;
+        fighter.gauge = Math.max(0, fighter.gauge - move.gaugeCost);
+        fighter.state = 'ATTACK';
+        fighter.stateFrame = 0;
+        fighter.currentMove = move;
+        fighter.currentSlot = slotId;
+        fighter.hasHitCurrentMove = false;
+        fighter.multiHitCount = 0;
+        fighter.vx = fighter.facing * (move.forwardStep * 0.28);
+
+        if (move.isTeleport) {
+          const targetX = opponent.x - fighter.facing * 64;
+          fighter.x = Math.max(55, Math.min(state.arenaWidth - 55, targetX));
+          spawnParticles(fighter.x, fighter.y - 55, move.color, 18, 1.1);
+          spawnPopup(fighter.x, fighter.y - 115, 'WARP!!', move.color, 15);
+          sound.playDash();
+          if (fighter === getControlledFighter()) advanceChallenge(slotId);
+          return true;
+        }
+
+        if (move.spawnsTrap) {
+          const trapX = Math.max(60, Math.min(state.arenaWidth - 60, fighter.x + fighter.facing * 125));
+          state.traps.push({ ownerIsP1: fighter.isPlayer1, x: trapX, y: state.floorY - 48, timer: 60, damage: 85, hitstun: 34, launchVy: -10.5, color: move.color, slotId });
+          spawnParticles(trapX, state.floorY - 48, move.color, 12, 0.8);
+          spawnPopup(trapX, state.floorY - 82, 'TRAP SET!', move.color, 13);
+          sound.playProjectile();
+          if (fighter === getControlledFighter()) advanceChallenge(slotId);
+          return true;
+        }
+
+        sound.playSwing(move.rank);
+        if (isCancel) {
+          spawnParticles(fighter.x + fighter.facing * 20, fighter.y - 60, move.color, 10, 0.9);
+          spawnPopup(fighter.x, fighter.y - 118, 'CANCEL!', '#22d3ee', 13);
+        }
+        return true;
+      }
+
+      function processBufferedInputFor(fighter, opponent) {
+        if (!fighter.inputBuffer) return;
+        const { slot } = fighter.inputBuffer;
+        let executed = false;
+        if (slot === 'QUICK_CANCEL') {
+          executed = performQuickCancel(fighter);
+        } else if (slot === 'DASH') {
+          const backHeld = [4, 1, 7].includes(fighter.currentRelDir);
+          executed = performDash(fighter, backHeld ? -fighter.facing : fighter.facing);
+        } else {
+          executed = startAttackBySlot(fighter, opponent, slot);
+        }
+
+        if (executed) {
+          fighter.inputBuffer = null;
+        } else {
+          fighter.inputBuffer.timer--;
+          if (fighter.inputBuffer.timer <= 0) fighter.inputBuffer = null;
+        }
+      }
+
+      function getRepeatMultiplier(attacker, moveId) {
+        const diff = DIFFICULTY_CONFIG[state.difficulty];
+        const recent = attacker.comboHistory.slice(-4);
+        let sameCount = 0;
+        for (const m of recent) if (m === moveId) sameCount++;
+        return Math.max(0.35, 1 - sameCount * diff.repeatPenaltyRate);
+      }
+
+      function getComboScaling(comboCount) {
+        if (comboCount <= 1) return 1.0;
+        return Math.max(0.25, 1.0 - (comboCount - 1) * 0.042);
+      }
+
+      function resolveAttackHit(attacker, defender, move, slotId, isExternalHit = false) {
+        const diff = DIFFICULTY_CONFIG[state.difficulty];
+        const isFirstHitOfCombo = defender.hitstunRemaining <= 0 && defender.y >= state.floorY - 1;
+
+        if (isFirstHitOfCombo) {
+          let guardType = null;
+          if (defender.isPlayer1 || state.mode === 'ONLINE') {
+            // 後ろ方向（4 または 1）を押していればガード成立
+            if (defender.currentRelDir === 4 || defender.currentRelDir === 1) {
+              guardType = defender.currentRelDir === 1 ? 'CROUCH' : 'STAND';
+            }
+          } else if (state.mode === 'VS' && (defender.state === 'IDLE' || defender.state === 'WALK' || defender.state === 'CROUCH')) {
+            if (Math.random() < diff.cpuGuardChance) {
+              guardType = Math.random() < 0.5 ? 'CROUCH' : 'STAND';
+            }
+          }
+
+          if (guardType) {
+            const brokenByOverhead = move.hitHeight === 'OVERHEAD' && guardType === 'CROUCH';
+            const brokenByLow = move.hitHeight === 'LOW' && guardType === 'STAND';
+            if (!brokenByOverhead && !brokenByLow) {
+              defender.state = 'BLOCKSTUN';
+              defender.hitstunTotal = 12;
+              defender.hitstunRemaining = 12;
+              defender.vx = attacker.facing * (Math.abs(move.pushback) * 0.25);
+              if (!isExternalHit) attacker.hasHitCurrentMove = true;
+              sound.playGuard();
+              spawnParticles((attacker.x + defender.x) / 2, defender.y - 60, '#94a3b8', 10, 0.8);
+              spawnPopup(defender.x, defender.y - 115, 'GUARD', '#94a3b8', 14);
+              return;
+            } else {
+              spawnPopup(defender.x, defender.y - 132, brokenByOverhead ? '中段崩し!!' : '下段崩し!!', '#fbbf24', 15);
+            }
+          }
+        }
+
+        if (!isExternalHit) {
+          attacker.hasHitCurrentMove = true;
+          attacker.multiHitCount++;
+        }
+
+        if (isFirstHitOfCombo) {
+          attacker.comboCount = 1;
+          attacker.comboDamage = 0;
+          attacker.comboStartFrame = state.frameCount;
+          attacker.comboDuration = 0;
+          attacker.comboHistory = [move.id];
+          defender.wallBounceUsed = false;
+        } else {
+          attacker.comboCount++;
+          attacker.comboHistory.push(move.id);
+        }
+
+        const scaling = getComboScaling(attacker.comboCount);
+        const repeatMult = getRepeatMultiplier(attacker, move.id);
+        const comboWeight = Math.max(0.52, 1 - (attacker.comboCount - 1) * 0.035);
+        const finalDamage = Math.max(8, Math.round(move.damage * scaling));
+        const longComboDecay = Math.max(0, Math.floor((attacker.comboCount - 14) * 0.42));
+        const rawStun = (move.hitstun + diff.hitstunBonus - longComboDecay) * repeatMult;
+        const finalHitstun = Math.max(12, Math.round(rawStun));
+
+        defender.hp = Math.max(0, defender.hp - finalDamage);
+        defender.state = 'HITSTUN';
+        defender.stateFrame = 0;
+        defender.hitstunTotal = finalHitstun;
+        defender.hitstunRemaining = finalHitstun;
+
+        if (move.launchVy && move.launchVy < 0) {
+          defender.vy = move.launchVy * comboWeight;
+          defender.y -= 4 * comboWeight;
+        } else if (defender.y < state.floorY - 6) {
+          defender.vy = Math.min(defender.vy, -5.2 * comboWeight);
+        }
+
+        const push = move.pushback * 0.24 * comboWeight;
+        const nextDefX = defender.x + attacker.facing * push;
+        if (push > 0 && (nextDefX < 55 || nextDefX > state.arenaWidth - 55)) {
+          if (move.wallBounce && !defender.wallBounceUsed) {
+            defender.wallBounceUsed = true;
+            defender.vx = -attacker.facing * 8.5;
+            defender.vy = -9.5;
+            defender.hitstunTotal = Math.max(finalHitstun, 38);
+            defender.hitstunRemaining = defender.hitstunTotal;
+            spawnPopup(defender.x, defender.y - 135, 'WALL BOUNCE!!', '#f97316', 17);
+            triggerShake(9, 10);
+          } else {
+            attacker.vx = -attacker.facing * Math.max(3.2, push * 0.82);
+          }
+        } else {
+          defender.vx = attacker.facing * push;
+        }
+
+        attacker.comboDamage += finalDamage;
+        attacker.gauge = Math.min(attacker.maxGauge, attacker.gauge + (move.gaugeGain || 8));
+
+        state.hitstopFrames = Math.min(14, Math.max(4, Math.round((move.hitstop || 5) * 1.28)));
+        canvasWrapper.classList.add('hitstop-active');
+        hitstopIndicator.classList.remove('hidden');
+        triggerShake((move.rank || 3) * 1.9, state.hitstopFrames + 2);
+
+        spawnParticles(defender.x - attacker.facing * 12, defender.y - 62, move.color, 10 + (move.rank || 3) * 4, 0.95);
+        sound.playHit(move.rank || 3, attacker.comboCount);
+        spawnPopup(defender.x, defender.y - 110, repeatMult < 0.85 ? `${finalDamage} (同技補正)` : `${finalDamage}`, move.color, (move.rank || 3) >= 4 ? 19 : 15);
+
+        if (attacker === getControlledFighter()) {
+          if (isExternalHit || attacker.multiHitCount === 1) advanceChallenge(slotId);
+          updateMoveHistoryUI();
+        }
+
+        if (defender.hp <= 0) {
+          if (state.mode === 'TRAINING') {
+            defender.hp = defender.maxHp;
+            spawnPopup(defender.x, defender.y - 138, 'HP AUTO RECOVER', '#34d399', 13);
+          } else if (!state.roundOver) {
+            finishRound(attacker);
+          }
+        }
+      }
+
+      function finishRound(winner) {
+        state.roundOver = true;
+        state.roundOverCooldown = 160;
+        const loser = winner.isPlayer1 ? p2 : p1;
+        loser.state = 'KO';
+        sound.playSuccess();
+        const me = getControlledFighter();
+        const title = winner === me ? 'YOU WIN!! K.O.' : 'YOU LOSE... K.O.';
+        const sub = `最大 ${me.comboCount} HITS / ${me.comboDuration.toFixed(2)} 秒`;
+        showCenterBanner(title, sub, 2400);
+      }
+
+      // 10. フレーム更新（決定論的進行）
+      function updateFighterMovement(fighter, opponent) {
+        processBufferedInputFor(fighter, opponent);
+        if (fighter.state === 'IDLE' || fighter.state === 'WALK' || fighter.state === 'CROUCH') {
+          fighter.facing = opponent.x >= fighter.x ? 1 : -1;
+          const relDir = fighter.currentRelDir;
+          const isDown = [1, 2, 3].includes(relDir);
+          const isBack = [1, 4].includes(relDir);
+          const isFwd = [3, 6].includes(relDir);
+
+          if (isDown) {
+            fighter.state = 'CROUCH';
+            fighter.crouching = true;
+            fighter.vx *= 0.65;
+          } else {
+            fighter.crouching = false;
+            if (isBack && !isFwd) {
+              fighter.state = 'WALK';
+              fighter.vx = -fighter.facing * 5.0;
+            } else if (isFwd && !isBack) {
+              fighter.state = 'WALK';
+              fighter.vx = fighter.facing * 5.5;
+            } else {
+              fighter.state = 'IDLE';
+              fighter.vx *= 0.7;
+            }
+          }
+        }
+      }
+
+      function updateCpuControl() {
+        if (state.mode === 'TRAINING') {
+          if (p2.state === 'IDLE' || p2.state === 'WALK') {
+            p2.facing = p1.x >= p2.x ? 1 : -1;
+            p2.vx *= 0.75;
+            if (p2.hp < p2.maxHp) p2.hp = Math.min(p2.maxHp, p2.hp + 12);
+          }
+          return;
+        }
+        if (p2.state !== 'IDLE' && p2.state !== 'WALK') return;
+        const diff = DIFFICULTY_CONFIG[state.difficulty];
+        p2.facing = p1.x >= p2.x ? 1 : -1;
+        const dist = Math.abs(p1.x - p2.x);
+        p2.aiTimer--;
+        if (p2.aiTimer <= 0) {
+          p2.aiTimer = 18 + Math.floor(Math.random() * 22);
+          p2.aiAction = dist > 135 ? 'APPROACH' : (dist < 75 && Math.random() < 0.35) ? 'RETREAT' : 'NEUTRAL';
+        }
+        if (p2.aiAction === 'APPROACH') { p2.state = 'WALK'; p2.vx = p2.facing * 3.8; }
+        else if (p2.aiAction === 'RETREAT') { p2.state = 'WALK'; p2.vx = -p2.facing * 3.2; }
+        else { p2.state = 'IDLE'; p2.vx *= 0.7; }
+
+        if (dist <= 130 && Math.random() < diff.cpuAttackRate) {
+          const choices = ['LIGHT', 'MEDIUM', 'HEAVY'];
+          startAttackBySlot(p2, p1, choices[Math.floor(Math.random() * choices.length)]);
+        }
+      }
+
+      function updateFighterPhysics(fighter, opponent) {
+        fighter.stateFrame++;
+        if ((fighter.state === 'DASH' || (fighter.state === 'ATTACK' && fighter.currentMove && fighter.currentMove.rank >= 4)) && fighter.stateFrame % 2 === 0) {
+          state.afterimages.push({ x: fighter.x, y: fighter.y, facing: fighter.facing, color: fighter.isPlayer1 ? 'rgba(34, 211, 238, 0.35)' : 'rgba(244, 63, 94, 0.35)', life: 10 });
+        }
+
+        if (fighter.state === 'DASH') {
+          fighter.vx *= 0.88;
+          if (fighter.stateFrame >= 12) { fighter.state = 'IDLE'; fighter.stateFrame = 0; }
+        } else if (fighter.state === 'ATTACK' && fighter.currentMove) {
+          const m = fighter.currentMove;
+          fighter.vx *= 0.82;
+          const totalFrames = m.startup + m.active + m.recovery;
+          if (m.projectile && fighter.stateFrame === m.startup) {
+            state.projectiles.push({ ownerIsP1: fighter.isPlayer1, x: fighter.x + fighter.facing * 45, y: fighter.y - 62, vx: fighter.facing * m.projectile.speed, damage: m.projectile.damage, hitstun: m.projectile.hitstun, color: m.projectile.color, radius: m.projectile.radius, slotId: fighter.currentSlot, moveRef: m });
+            sound.playProjectile();
+          }
+          if (!m.projectile && !m.isTeleport && !m.spawnsTrap && fighter.stateFrame >= m.startup && fighter.stateFrame < m.startup + m.active) {
+            const activeElapsed = fighter.stateFrame - m.startup;
+            const canHitNow = !fighter.hasHitCurrentMove || (m.multiHitInterval && activeElapsed > 0 && activeElapsed % m.multiHitInterval === 0);
+            if (canHitNow) {
+              const dist = Math.abs(opponent.x - fighter.x);
+              const inFront = (opponent.x - fighter.x) * fighter.facing >= -18;
+              if (inFront && dist <= m.range) resolveAttackHit(fighter, opponent, m, fighter.currentSlot, false);
+            }
+          }
+          if (fighter.stateFrame >= totalFrames) {
+            fighter.state = 'IDLE'; fighter.stateFrame = 0; fighter.currentMove = null; fighter.hasHitCurrentMove = false;
+          }
+        } else if (fighter.state === 'HITSTUN' || fighter.state === 'BLOCKSTUN') {
+          fighter.vx *= 0.85;
+          fighter.hitstunRemaining--;
+          const isAirborne = fighter.y < state.floorY - 2;
+          if (fighter.hitstunRemaining <= 0 && !isAirborne) {
+            fighter.hitstunRemaining = 0;
+            fighter.state = 'IDLE';
+            fighter.stateFrame = 0;
+            if (opponent.comboCount > 0) finalizeComboRecord(opponent);
+          } else if (fighter.hitstunRemaining < 0) {
+            fighter.hitstunRemaining = 1;
+          }
+        }
+
+        if (fighter.y < state.floorY || fighter.vy < 0) {
+          fighter.y += fighter.vy;
+          fighter.vy += 0.62;
+          if (fighter.y >= state.floorY) {
+            fighter.y = state.floorY; fighter.vy = 0;
+            spawnParticles(fighter.x, fighter.y, '#64748b', 6, 0.5);
+          }
+        }
+
+        fighter.x = Math.max(46, Math.min(state.arenaWidth - 46, fighter.x + fighter.vx));
+        const minSeparation = 44;
+        const bothGrounded = Math.abs(fighter.y - opponent.y) < 35;
+        const diffX = opponent.x - fighter.x;
+        if (bothGrounded && Math.abs(diffX) < minSeparation) {
+          const pushDir = diffX >= 0 ? -1 : 1;
+          fighter.x = Math.max(46, Math.min(state.arenaWidth - 46, fighter.x + pushDir * ((minSeparation - Math.abs(diffX)) * 0.5)));
+        }
+      }
+
+      function updateProjectilesAndTraps() {
+        for (let i = state.projectiles.length - 1; i >= 0; i--) {
+          const proj = state.projectiles[i];
+          proj.x += proj.vx;
+          const attacker = proj.ownerIsP1 ? p1 : p2;
+          const defender = proj.ownerIsP1 ? p2 : p1;
+          if (Math.abs(proj.x - defender.x) < 34 && Math.abs(proj.y - (defender.y - 56)) < 54) {
+            resolveAttackHit(attacker, defender, proj.moveRef, proj.slotId, true);
+            state.projectiles.splice(i, 1);
+            continue;
+          }
+          if (proj.x < -30 || proj.x > state.arenaWidth + 30) state.projectiles.splice(i, 1);
+        }
+
+        for (let i = state.traps.length - 1; i >= 0; i--) {
+          const tr = state.traps[i];
+          tr.timer--;
+          if (tr.timer <= 0) {
+            const attacker = tr.ownerIsP1 ? p1 : p2;
+            const defender = tr.ownerIsP1 ? p2 : p1;
+            spawnParticles(tr.x, tr.y, tr.color, 22, 1.3);
+            sound.playHit(4, attacker.comboCount);
+            if (Math.abs(tr.x - defender.x) < 76) {
+              resolveAttackHit(attacker, defender, { id: 'TRAP_BLAST', name: '光罠起爆', rank: 4, damage: tr.damage, hitstun: tr.hitstun, hitstop: 6, pushback: 10, launchVy: tr.launchVy, hitHeight: 'MID', gaugeGain: 10, color: tr.color }, tr.slotId, true);
+            }
+            state.traps.splice(i, 1);
+          }
+        }
+      }
+
+      function finalizeComboRecord(attacker) {
+        if (attacker === getControlledFighter() && state.mode !== 'ONLINE' && attacker.comboCount > 0) {
+          let updated = false;
+          if (attacker.comboCount > state.bestHits) {
+            state.bestHits = attacker.comboCount;
+            localStorage.setItem('nca_best_hits', String(state.bestHits));
+            updated = true;
+          }
+          if (attacker.comboDuration > state.bestTime) {
+            state.bestTime = Number(attacker.comboDuration.toFixed(2));
+            localStorage.setItem('nca_best_time', String(state.bestTime));
+            updated = true;
+          }
+          if (updated && attacker.comboCount >= 3) spawnPopup(attacker.x, attacker.y - 140, 'NEW RECORD!!', '#facc15', 18);
+        }
+        attacker.comboCount = 0;
+        attacker.comboDamage = 0;
+        attacker.comboDuration = 0;
+      }
+
+      function updateEffects() {
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const pt = state.particles[i];
+          pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.25; pt.life--;
+          if (pt.life <= 0) state.particles.splice(i, 1);
+        }
+        for (let i = state.popups.length - 1; i >= 0; i--) {
+          const pop = state.popups[i];
+          pop.y += pop.vy; pop.life--;
+          if (pop.life <= 0) state.popups.splice(i, 1);
+        }
+        for (let i = state.afterimages.length - 1; i >= 0; i--) {
+          state.afterimages[i].life--;
+          if (state.afterimages[i].life <= 0) state.afterimages.splice(i, 1);
+        }
+        if (state.shakeTime > 0) {
+          state.shakeTime--;
+          if (state.shakeTime <= 0) state.shakeIntensity = 0;
+        }
+      }
+
+      function stepSimulation() {
+        const myFighter = getControlledFighter();
+        const localRelDir = computeLocalRelativeDirection(myFighter);
+        updateJoystickVisuals(localRelDir);
+        updateCommandReadyNav();
+
+        // オンライン対戦時：ディレイ入力同期＆ロックステップ進行
+        let frameInputs = null;
+        if (state.mode === 'ONLINE' && p2p.connected && p2p.matchReady) {
+          p2p.pushLocalInput(state.frameCount, localRelDir, state.pendingLocalAction);
+          state.pendingLocalAction = null;
+          frameInputs = p2p.consumeFrameInputs(state.frameCount);
+          if (!frameInputs) {
+            // 相手の同フレームパケット到着待ち（同期ずれ防止）
+            return;
+          }
+        }
+
+        state.frameCount++;
+
+        if (state.hitstopFrames > 0) {
+          state.hitstopFrames--;
+          if (state.hitstopFrames <= 0) {
+            canvasWrapper.classList.remove('hitstop-active');
+            hitstopIndicator.classList.add('hidden');
+          }
+          if (state.mode === 'ONLINE' && frameInputs) {
+            applyInputToFighter(p1, frameInputs.p1In.dir, frameInputs.p1In.action, p2p.role === 'host');
+            applyInputToFighter(p2, frameInputs.p2In.dir, frameInputs.p2In.action, p2p.role === 'guest');
+            if (p1.inputBuffer) processBufferedInputFor(p1, p2);
+            if (p2.inputBuffer) processBufferedInputFor(p2, p1);
+          } else {
+            applyInputToFighter(p1, localRelDir, state.pendingLocalAction, true);
+            state.pendingLocalAction = null;
+            if (p1.inputBuffer) processBufferedInputFor(p1, p2);
+          }
+          updateEffects();
+          return;
+        }
+
+        if ((state.mode === 'VS' || state.mode === 'ONLINE') && !state.roundOver) {
+          if (state.matchTimerFrames > 0) {
+            state.matchTimerFrames--;
+            if (state.matchTimerFrames === 0) finishRound(p1.hp >= p2.hp ? p1 : p2);
+          }
+        }
+
+        if (state.roundOver) {
+          state.roundOverCooldown--;
+          if (state.roundOverCooldown <= 0) resetRound(true);
+        }
+
+        if (!state.roundOver) {
+          if (state.mode === 'ONLINE' && frameInputs) {
+            applyInputToFighter(p1, frameInputs.p1In.dir, frameInputs.p1In.action, p2p.role === 'host');
+            applyInputToFighter(p2, frameInputs.p2In.dir, frameInputs.p2In.action, p2p.role === 'guest');
+            updateFighterMovement(p1, p2);
+            updateFighterMovement(p2, p1);
+          } else {
+            const diff = DIFFICULTY_CONFIG[state.difficulty];
+            if (diff.autoGaugeRegen > 0) p1.gauge = Math.min(p1.maxGauge, p1.gauge + diff.autoGaugeRegen);
+            applyInputToFighter(p1, localRelDir, state.pendingLocalAction, true);
+            state.pendingLocalAction = null;
+            updateFighterMovement(p1, p2);
+            updateCpuControl();
+          }
+        }
+
+        updateFighterPhysics(p1, p2);
+        updateFighterPhysics(p2, p1);
+        updateProjectilesAndTraps();
+        updateEffects();
+
+        // フレーム番号ベースの決定論的コンボ時間計測
+        if (p1.comboCount > 0 && (p2.hitstunRemaining > 0 || p2.y < state.floorY - 2)) {
+          p1.comboDuration = (state.frameCount - p1.comboStartFrame) / 60;
+        }
+        if (p2.comboCount > 0 && (p1.hitstunRemaining > 0 || p1.y < state.floorY - 2)) {
+          p2.comboDuration = (state.frameCount - p2.comboStartFrame) / 60;
+        }
+      }
+
+      // 11. Canvas描画
+      function drawArena() {
+        const w = state.arenaWidth;
+        const h = state.arenaHeight;
+        const floorY = state.floorY;
+
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+        bgGrad.addColorStop(0, '#050814');
+        bgGrad.addColorStop(0.65, '#0b132b');
+        bgGrad.addColorStop(1, '#111827');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.08)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx < w; gx += 48) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, floorY); ctx.stroke(); }
+        for (let gy = 30; gy < floorY; gy += 48) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
+
+        const floorGrad = ctx.createLinearGradient(0, floorY, 0, h);
+        floorGrad.addColorStop(0, '#0f172a');
+        floorGrad.addColorStop(1, '#020617');
+        ctx.fillStyle = floorGrad;
+        ctx.fillRect(0, floorY, w, h - floorY);
+
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(w, floorY); ctx.stroke();
+      }
+
+      function drawFighter(fighter) {
+        ctx.save();
+        const jitterX = fighter.state === 'HITSTUN' ? (Math.random() * 6 - 3) : 0;
+        const x = fighter.x + jitterX;
+        const y = fighter.y;
+        const dir = fighter.facing;
+
+        const heightFromFloor = Math.max(0, state.floorY - y);
+        const shadowScale = Math.max(0.35, 1 - heightFromFloor / 220);
+        ctx.fillStyle = `rgba(0, 0, 0, ${0.55 * shadowScale})`;
+        ctx.beginPath(); ctx.ellipse(x, state.floorY + 2, 30 * shadowScale, 8 * shadowScale, 0, 0, Math.PI * 2); ctx.fill();
+
+        const primaryColor = fighter.isPlayer1 ? '#22d3ee' : '#fb7185';
+        const bodyColor = fighter.state === 'HITSTUN' ? '#ffffff' : fighter.state === 'BLOCKSTUN' ? '#94a3b8' : fighter.isPlayer1 ? '#0f172a' : '#1f1224';
+        const crouchOffset = fighter.state === 'CROUCH' ? 22 : 0;
+        const bob = (fighter.state === 'IDLE' || fighter.state === 'WALK') ? Math.sin(fighter.stateFrame * 0.14) * 3 : fighter.state === 'HITSTUN' ? 6 : 0;
+
+        ctx.translate(x, y);
+        if (fighter.state === 'HITSTUN') ctx.rotate(-dir * (heightFromFloor > 10 ? 0.55 : 0.16));
+        else if (fighter.state === 'KO') ctx.rotate(-dir * 1.45);
+        else if (fighter.state === 'DASH') ctx.rotate(dir * 0.18);
+
+        ctx.strokeStyle = primaryColor;
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-10, -45 + bob + crouchOffset * 0.5); ctx.lineTo(-16, -4);
+        ctx.moveTo(10, -45 + bob + crouchOffset * 0.5); ctx.lineTo(18, -4);
+        ctx.stroke();
+
+        ctx.fillStyle = bodyColor;
+        ctx.strokeStyle = primaryColor;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(-18, -88 + bob + crouchOffset, 36, 46 - crouchOffset * 0.3, 8);
+        ctx.fill(); ctx.stroke();
+
+        ctx.fillStyle = primaryColor;
+        ctx.beginPath(); ctx.arc(dir * 5, -68 + bob + crouchOffset, 5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = bodyColor;
+        ctx.beginPath(); ctx.arc(0, -102 + bob + crouchOffset, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        ctx.fillStyle = fighter.state === 'HITSTUN' ? '#f43f5e' : '#facc15';
+        ctx.fillRect(dir > 0 ? 2 : -12, -106 + bob + crouchOffset, 10, 4);
+
+        if (fighter.state === 'ATTACK' && fighter.currentMove) {
+          const m = fighter.currentMove;
+          const isActive = fighter.stateFrame >= m.startup && fighter.stateFrame < m.startup + m.active;
+          const reach = m.range;
+          ctx.strokeStyle = m.color;
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(dir * 12, -74 + bob + crouchOffset);
+          ctx.lineTo(dir * (isActive ? Math.min(reach * 0.65, 75) : 28), -70 + bob + crouchOffset);
+          ctx.stroke();
+
+          if (isActive && !m.projectile && !m.isTeleport && !m.spawnsTrap) {
+            ctx.save();
+            ctx.strokeStyle = m.color;
+            ctx.fillStyle = m.color + '33';
+            ctx.lineWidth = 3 + m.rank;
+            if (m.id === 'SUP_BEAM') {
+              ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+              ctx.fillRect(dir > 0 ? 25 : 25 - reach, -84, reach, 34);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(dir > 0 ? 25 : 25 - reach, -73, reach, 12);
+            } else {
+              ctx.beginPath();
+              ctx.arc(dir * 24, -66 + bob + crouchOffset, Math.min(reach - 24, 150), -0.55, 0.55, dir < 0);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
+
+        if (fighter.state === 'BLOCKSTUN') {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(dir * 26, -64 + crouchOffset, 38, -1.1, 1.1, dir < 0);
+          ctx.fill(); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function renderCanvas() {
+        ctx.save();
+        if (state.shakeTime > 0) {
+          ctx.translate((Math.random() - 0.5) * state.shakeIntensity * 2, (Math.random() - 0.5) * state.shakeIntensity * 2);
+        }
+        drawArena();
+        for (const img of state.afterimages) {
+          ctx.fillStyle = img.color;
+          ctx.beginPath(); ctx.roundRect(img.x - 16, img.y - 96, 32, 88, 8); ctx.fill();
+        }
+        for (const tr of state.traps) {
+          ctx.save();
+          const pulse = 14 + Math.sin(state.frameCount * 0.5) * 4;
+          ctx.strokeStyle = tr.color; ctx.fillStyle = tr.color + '44'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(tr.x, tr.y, pulse, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.restore();
+        }
+        drawFighter(p2);
+        drawFighter(p1);
+        for (const proj of state.projectiles) {
+          ctx.save();
+          ctx.fillStyle = proj.color; ctx.shadowColor = proj.color; ctx.shadowBlur = 14;
+          ctx.beginPath(); ctx.arc(proj.x, proj.y, proj.radius, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(proj.x, proj.y, proj.radius * 0.5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+        for (const pt of state.particles) {
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.fillStyle = pt.color;
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        for (const pop of state.popups) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, pop.life / 15);
+          ctx.font = `900 ${pop.size}px 'Orbitron', 'Noto Sans JP', sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.strokeStyle = '#020617'; ctx.lineWidth = 4;
+          ctx.strokeText(pop.text, pop.x, pop.y);
+          ctx.fillStyle = pop.color;
+          ctx.fillText(pop.text, pop.x, pop.y);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // 12. HUD同期
+      const ALL_MOVES_LOOKUP = { ...BASE_MOVES, ...Object.fromEntries(Object.values(CUSTOM_MOVE_POOL).flat().map((m) => [m.id, m])) };
+
+      function updateMoveHistoryUI() {
+        const me = getControlledFighter();
+        if (me.comboHistory.length === 0) {
+          ui.moveHistoryList.innerHTML = '<span class="text-slate-500 text-[11px]">攻撃を当てるとここにコンボルートが記録されます</span>';
+          return;
+        }
+        const recent = me.comboHistory.slice(-14);
+        ui.moveHistoryList.innerHTML = '';
+        recent.forEach((mId, idx) => {
+          const m = ALL_MOVES_LOOKUP[mId];
+          if (!m) return;
+          const badge = document.createElement('span');
+          badge.className = 'px-2 py-0.5 rounded font-bold text-[11px] bg-slate-800 border text-white whitespace-nowrap';
+          badge.style.borderColor = m.color; badge.style.color = m.color; badge.textContent = m.shortName;
+          ui.moveHistoryList.appendChild(badge);
+          if (idx < recent.length - 1) {
+            const sep = document.createElement('span'); sep.className = 'text-slate-500 text-[10px]'; sep.textContent = '›';
+            ui.moveHistoryList.appendChild(sep);
+          }
+        });
+      }
+
+      function syncHUD() {
+        const me = getControlledFighter();
+        const opp = me === p1 ? p2 : p1;
+
+        ui.p1HpBar.style.width = `${(p1.hp / p1.maxHp) * 100}%`;
+        ui.p1HpText.textContent = `${p1.hp} / ${p1.maxHp}`;
+        ui.p1GaugeBar.style.width = `${me.gauge}%`;
+        ui.p1GaugeText.textContent = `${Math.floor(me.gauge)}%`;
+
+        ui.p2HpBar.style.width = `${(p2.hp / p2.maxHp) * 100}%`;
+        ui.p2HpText.textContent = `${p2.hp} / ${p2.maxHp}`;
+
+        ui.btnBurst.disabled = me.gauge < 25;
+
+        const stunPct = opp.hitstunTotal > 0 ? Math.max(0, (opp.hitstunRemaining / opp.hitstunTotal) * 100) : 0;
+        ui.hitstunBar.style.width = `${stunPct}%`;
+        ui.hitstunFramesText.textContent = `${opp.hitstunRemaining}F`;
+
+        ui.matchTimer.textContent = state.mode === 'TRAINING' ? '∞' : Math.ceil(state.matchTimerFrames / 60);
+        ui.bestComboHud.textContent = state.bestHits;
+        ui.bestTimeHud.textContent = state.bestTime.toFixed(2);
+
+        const isAir = opp.y < state.floorY - 4;
+        ui.enemyAirStateText.textContent = isAir ? '空中(追撃可)' : '地上';
+        ui.enemyAirStateText.className = isAir ? 'text-fuchsia-300 font-bold' : 'text-emerald-300';
+
+        if (me.state === 'ATTACK' && me.currentMove) {
+          ui.currentMoveName.textContent = me.currentMove.name;
+          if (me.hasHitCurrentMove && me.currentMove.canCancelTo.length > 0) {
+            ui.cancelStateBadge.textContent = 'キャンセル可！';
+            ui.cancelStateBadge.className = 'px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-500 text-slate-950';
+          } else {
+            ui.cancelStateBadge.textContent = '動作中';
+            ui.cancelStateBadge.className = 'px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/30 text-amber-200';
+          }
+        } else {
+          ui.currentMoveName.textContent = me.state === 'DASH' ? 'ステップ' : me.state === 'CROUCH' ? 'しゃがみ' : 'ニュートラル';
+          ui.cancelStateBadge.textContent = '待機中';
+          ui.cancelStateBadge.className = 'px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-800 text-cyan-300';
+        }
+
+        const scalePct = Math.round(getComboScaling(me.comboCount + 1) * 100);
+        ui.scalingText.textContent = `${scalePct}%`;
+        const lastMove = me.comboHistory[me.comboHistory.length - 1];
+        const repMult = lastMove ? getRepeatMultiplier(me, lastMove) : 1;
+        ui.repeatPenaltyText.textContent = repMult < 0.99 ? `-${Math.round((1 - repMult) * 100)}%` : 'なし';
+
+        if (me.comboCount > 0) {
+          ui.comboDisplayBox.classList.remove('opacity-30');
+          ui.comboDisplayBox.classList.add('opacity-100');
+          ui.comboCountNum.textContent = me.comboCount;
+          ui.comboDurationNum.textContent = me.comboDuration.toFixed(2);
+          ui.comboDamageNum.textContent = me.comboDamage;
+        } else {
+          ui.comboDisplayBox.classList.remove('opacity-100');
+          ui.comboDisplayBox.classList.add('opacity-30');
+        }
+      }
+
+      // 13. メインループ
+      let lastTimestamp = 0;
+      let accumulator = 0;
+      const FIXED_STEP = 1000 / 60;
+
+      function gameLoop(timestamp) {
+        if (!lastTimestamp) lastTimestamp = timestamp;
+        const delta = Math.min(timestamp - lastTimestamp, 100);
+        lastTimestamp = timestamp;
+        accumulator += delta;
+        while (accumulator >= FIXED_STEP) {
+          stepSimulation();
+          accumulator -= FIXED_STEP;
+        }
+        renderCanvas();
+        syncHUD();
+        requestAnimationFrame(gameLoop);
+      }
+
+      // 14. イベントリスナー
+      const KEY_ACTION_MAP = {
+        KeyJ: 'LIGHT', KeyZ: 'LIGHT', KeyK: 'MEDIUM', KeyX: 'MEDIUM', KeyL: 'HEAVY', KeyC: 'HEAVY',
+        KeyU: 'UNIQUE_BTN', KeyV: 'UNIQUE_BTN', Space: 'QUICK_CANCEL', KeyO: 'QUICK_CANCEL',
+        ShiftLeft: 'DASH', ShiftRight: 'DASH', KeyQ: 'DASH',
+        Digit1: 'SP1', Digit2: 'SP2', Digit3: 'SP3', Digit4: 'SUPER',
+        Numpad1: 'SP1', Numpad2: 'SP2', Numpad3: 'SP3', Numpad4: 'SUPER'
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+        sound.init();
+        if (!state.keys[e.code]) {
+          state.keys[e.code] = true;
+          const mapped = KEY_ACTION_MAP[e.code];
+          if (mapped) queueLocalAction(mapped);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
+
+      function updateVirtualStickFromPointer(clientX, clientY) {
+        const rect = ui.joystickZone.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const maxRadius = rect.width * 0.36;
+        let dx = clientX - centerX;
+        let dy = clientY - centerY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxRadius) { dx = (dx / dist) * maxRadius; dy = (dy / dist) * maxRadius; }
+        state.stickNormX = dx / maxRadius;
+        state.stickNormY = dy / maxRadius;
+        if (dist < maxRadius * 0.14) { state.padDir = 5; return; }
+        const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+        if (deg >= -22.5 && deg < 22.5) state.padDir = 6;
+        else if (deg >= 22.5 && deg < 67.5) state.padDir = 3;
+        else if (deg >= 67.5 && deg < 112.5) state.padDir = 2;
+        else if (deg >= 112.5 && deg < 157.5) state.padDir = 1;
+        else if (deg >= 157.5 || deg < -157.5) state.padDir = 4;
+        else if (deg >= -157.5 && deg < -112.5) state.padDir = 7;
+        else if (deg >= -112.5 && deg < -67.5) state.padDir = 8;
+        else state.padDir = 9;
+      }
+
+      function releaseVirtualStick() {
+        state.stickDragging = false; state.stickNormX = 0; state.stickNormY = 0; state.padDir = 5;
+      }
+
+      ui.joystickZone.addEventListener('mousedown', (e) => { e.preventDefault(); sound.init(); state.stickDragging = true; updateVirtualStickFromPointer(e.clientX, e.clientY); });
+      window.addEventListener('mousemove', (e) => { if (state.stickDragging) updateVirtualStickFromPointer(e.clientX, e.clientY); });
+      window.addEventListener('mouseup', () => { if (state.stickDragging) releaseVirtualStick(); });
+      ui.joystickZone.addEventListener('touchstart', (e) => { e.preventDefault(); sound.init(); if (e.touches.length > 0) { state.stickDragging = true; updateVirtualStickFromPointer(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
+      ui.joystickZone.addEventListener('touchmove', (e) => { e.preventDefault(); if (state.stickDragging && e.touches.length > 0) updateVirtualStickFromPointer(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+      ui.joystickZone.addEventListener('touchend', (e) => { e.preventDefault(); releaseVirtualStick(); }, { passive: false });
+      ui.joystickZone.addEventListener('touchcancel', releaseVirtualStick);
+
+      document.querySelectorAll('.cmd-btn[data-action]').forEach((btn) => {
+        const action = btn.getAttribute('data-action');
+        const trigger = (e) => { e.preventDefault(); sound.init(); queueLocalAction(action); };
+        btn.addEventListener('mousedown', trigger);
+        btn.addEventListener('touchstart', trigger, { passive: false });
+      });
+
+      document.querySelectorAll('.shortcut-sp-btn').forEach((btn) => {
+        const slot = btn.getAttribute('data-shortcut');
+        const trigger = (e) => { e.preventDefault(); sound.init(); queueLocalAction(slot); };
+        btn.addEventListener('mousedown', trigger);
+        btn.addEventListener('touchstart', trigger, { passive: false });
+      });
+
+      async function toggleArenaFullscreen() {
+        const isExpanded = arenaSection.classList.contains('arena-expanded') || document.fullscreenElement === arenaSection;
+        if (isExpanded) {
+          arenaSection.classList.remove('arena-expanded');
+          if (document.fullscreenElement === arenaSection && document.exitFullscreen) { try { await document.exitFullscreen(); } catch (_) {} }
+          arenaFullscreenBtn.textContent = '⛶ 全画面';
+          setTimeout(resizeCanvas, 80);
+          return;
+        }
+        arenaSection.classList.add('arena-expanded');
+        arenaFullscreenBtn.textContent = '⤢ 戻る';
+        setTimeout(resizeCanvas, 80);
+        if (arenaSection.requestFullscreen) { try { await arenaSection.requestFullscreen(); } catch (_) {} }
+      }
+      arenaFullscreenBtn.addEventListener('click', toggleArenaFullscreen);
+
+      ui.ctrlClassicBtn.addEventListener('click', () => {
+        state.controlMode = 'CLASSIC';
+        ui.ctrlClassicBtn.className = 'px-2 py-1 rounded-md font-bold transition bg-cyan-500 text-slate-950 shadow';
+        ui.ctrlModernBtn.className = 'px-2 py-1 rounded-md font-bold transition text-slate-300 hover:text-white';
+      });
+      ui.ctrlModernBtn.addEventListener('click', () => {
+        state.controlMode = 'MODERN';
+        ui.ctrlModernBtn.className = 'px-2 py-1 rounded-md font-bold transition bg-amber-400 text-slate-950 shadow';
+        ui.ctrlClassicBtn.className = 'px-2 py-1 rounded-md font-bold transition text-slate-300 hover:text-white';
+      });
+
+      function openLoadoutModal() { tempLoadout = { ...loadout }; renderLoadoutModal(); ui.loadoutModal.classList.remove('hidden'); }
+      ui.openLoadoutBtn.addEventListener('click', openLoadoutModal);
+      ui.quickEditLoadoutBtn.addEventListener('click', openLoadoutModal);
+      ui.closeLoadoutBtn.addEventListener('click', () => ui.loadoutModal.classList.add('hidden'));
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = PRESET_BUILDS[btn.getAttribute('data-preset')];
+          if (!p) return;
+          tempLoadout = { presetName: p.name, UNIQUE: p.UNIQUE, SP1: p.SP1, SP2: p.SP2, SP3: p.SP3, SUPER: p.SUPER };
+          renderLoadoutModal();
+          sound.playDash();
+        });
+      });
+      ui.applyLoadoutBtn.addEventListener('click', () => {
+        loadout = { ...tempLoadout };
+        p1.loadout = { ...loadout };
+        ui.loadoutModal.classList.add('hidden');
+        syncEquippedUI();
+        resetChallengeProgress();
+        sound.playSuccess();
+      });
+
+      ui.modeTrainBtn.addEventListener('click', switchToTrainingMode);
+      ui.modeVsBtn.addEventListener('click', () => {
+        p2p.destroy();
+        state.mode = 'VS';
+        ui.modeVsBtn.className = 'px-2.5 py-1 rounded-md font-bold transition bg-rose-500 text-white shadow';
+        ui.modeTrainBtn.className = 'px-2.5 py-1 rounded-md font-bold transition text-slate-300 hover:text-white';
+        ui.modeOnlineBtn.className = 'px-2.5 py-1 rounded-md font-bold transition text-emerald-300 hover:text-white flex items-center gap-1';
+        ui.onlineLobbyPanel.classList.add('hidden');
+        ui.difficultyGroup.classList.remove('opacity-40', 'pointer-events-none');
+        ui.modeBadge.textContent = 'VS CPU';
+        ui.p1NameLabel.textContent = '1P STRIKER';
+        ui.p2NameLabel.textContent = `CPU (${state.difficulty})`;
+        resizeCanvas();
+        resetRound(true);
+      });
+
+      function openOnlineLobby() {
+        ui.onlineLobbyPanel.classList.remove('hidden');
+        ui.modeOnlineBtn.className = 'px-2.5 py-1 rounded-md font-bold transition bg-emerald-500 text-slate-950 shadow flex items-center gap-1';
+        ui.modeTrainBtn.className = 'px-2.5 py-1 rounded-md font-bold transition text-slate-300 hover:text-white';
+        ui.modeVsBtn.className = 'px-2.5 py-1 rounded-md font-bold transition text-slate-300 hover:text-white';
+        ui.difficultyGroup.classList.add('opacity-40', 'pointer-events-none');
+      }
+      ui.modeOnlineBtn.addEventListener('click', openOnlineLobby);
+
+      ui.createRoomBtn.addEventListener('click', () => {
+        sound.init();
+        p2p.createRoom(loadout);
+      });
+      ui.joinRoomBtn.addEventListener('click', () => {
+        sound.init();
+        p2p.joinRoom(ui.joinCodeInput.value, loadout);
+      });
+      ui.disconnectOnlineBtn.addEventListener('click', switchToTrainingMode);
+      ui.copyInviteUrlBtn.addEventListener('click', () => {
+        navigator.clipboard?.writeText(ui.inviteUrlInput.value).then(() => {
+          ui.copyInviteUrlBtn.textContent = '✅ コピー完了';
+          setTimeout(() => { ui.copyInviteUrlBtn.textContent = '📋 URLコピー'; }, 1600);
+        }).catch(() => {});
+      });
+
+      ui.diffBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (state.mode === 'ONLINE') return;
+          const selected = btn.getAttribute('data-diff');
+          state.difficulty = selected;
+          ui.diffBtns.forEach((b) => {
+            const d = b.getAttribute('data-diff');
+            b.className = d === selected
+              ? 'diff-btn px-2 py-1 rounded-md font-bold transition bg-amber-400 text-slate-950'
+              : `diff-btn px-2 py-1 rounded-md font-bold transition ${d === 'EASY' ? 'text-emerald-300' : d === 'NORMAL' ? 'text-amber-300' : 'text-rose-400'} hover:bg-slate-800`;
+          });
+          if (state.mode === 'VS') ui.p2NameLabel.textContent = `CPU (${state.difficulty})`;
+        });
+      });
+
+      ui.openTutorialBtn.addEventListener('click', () => ui.tutorialModal.classList.remove('hidden'));
+      ui.closeTutorialBtn.addEventListener('click', () => ui.tutorialModal.classList.add('hidden'));
+      ui.startPracticeBtn.addEventListener('click', () => ui.tutorialModal.classList.add('hidden'));
+
+      ui.prevChallengeBtn.addEventListener('click', () => {
+        const len = getDynamicChallenges().length;
+        state.challengeIdx = (state.challengeIdx - 1 + len) % len;
+        resetChallengeProgress();
+      });
+      ui.nextChallengeBtn.addEventListener('click', () => {
+        const len = getDynamicChallenges().length;
+        state.challengeIdx = (state.challengeIdx + 1) % len;
+        resetChallengeProgress();
+      });
+
+      ui.resetMatchBtn.addEventListener('click', () => {
+        if (state.mode === 'ONLINE') return;
+        resetRound(true);
+        spawnPopup(p1.x, p1.y - 120, 'RESET!', '#38bdf8', 15);
+      });
+
+      ui.soundToggleBtn.addEventListener('click', () => {
+        sound.enabled = !sound.enabled;
+        ui.soundToggleBtn.textContent = sound.enabled ? '🔊' : '🔇';
+      });
+
+      // 15. 初期化＆招待URLパラメータ自動検知
+      window.onload = () => {
+        resizeCanvas();
+        syncEquippedUI();
+        resetRound(true);
+        renderChallengeUI();
+
+        const urlRoom = new URLSearchParams(location.search).get('room');
+        if (urlRoom) {
+          openOnlineLobby();
+          ui.joinCodeInput.value = urlRoom;
+          p2p.joinRoom(urlRoom, loadout);
+        }
+
+        requestAnimationFrame(gameLoop);
+      };
+    })();
+  </script>
+</body>
+</html>
