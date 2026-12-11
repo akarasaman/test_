@@ -215,6 +215,13 @@
           <button id="createRoomBtn" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs shadow transition">
             📡 対戦を募集する
           </button>
+          <button id="randomMatchBtn" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow transition">
+            🎲 ランダム対戦
+          </button>
+          <label class="flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer">
+            <input id="includeMuseCheckbox" type="checkbox" checked class="accent-amber-400" />
+            Museも含める
+          </label>
           <div class="flex items-center gap-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1">
             <input id="joinCodeInput" type="text" placeholder="招待コード" class="bg-transparent text-xs text-white w-24 focus:outline-none select-text" style="user-select: text; -webkit-user-select: text;" />
             <button id="joinRoomBtn" class="px-2 py-0.5 rounded bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs">
@@ -719,6 +726,7 @@
         this.localReady = false;
         this.remoteReady = false;
         this.startSent = false;
+        this.startLocked = false;
         try { if (this.conn) this.conn.close(); } catch (_) {}
         try { if (this.peer) this.peer.destroy(); } catch (_) {}
         this.conn = null;
@@ -829,7 +837,7 @@
           }
 
           if (msg.type === 'PROFILE') {
-            if (this.matchFound && !this.matchReady) this.cb.onProfileUpdate?.(msg.loadout || {}, msg.name || '');
+            if (this.matchFound && !this.matchReady && !this.startLocked) this.cb.onProfileUpdate?.(msg.loadout || {}, msg.name || '');
             return;
           }
 
@@ -842,6 +850,7 @@
 
           if (msg.type === 'START') {
             if (this.role === 'guest' && this.matchFound && this.localReady && this.remoteReady) {
+              this.startLocked = true;
               this._scheduleMatchStart();
             }
             return;
@@ -892,7 +901,7 @@
       }
 
       sendProfile(name, loadout) {
-        if (!this.connected || !this.matchFound || this.matchReady || !this.conn) return;
+        if (!this.connected || !this.matchFound || this.matchReady || this.startLocked || !this.conn) return;
         try { this.conn.send({ type: 'PROFILE', name: name || '', loadout }); } catch (_) {}
       }
 
@@ -916,6 +925,7 @@
         this.localReady = false;
         this.remoteReady = false;
         this.startSent = false;
+        this.startLocked = false;
         this.readyDeadline = Date.now() + 30000;
         this.cb.onMatchFound?.(this.role, peerLoadout || {}, peerName || '');
         this._notifyReadyState();
@@ -931,6 +941,7 @@
       _tryStartMatch() {
         if (this.role !== 'host' || !this.matchFound || this.startSent || !this.localReady || !this.remoteReady) return;
         this.startSent = true;
+        this.startLocked = true;
         clearInterval(this.readyTimer);
         try { this.conn?.send({ type: 'START' }); } catch (_) {}
         this._scheduleMatchStart();
@@ -1258,6 +1269,8 @@
         playerNameInput: document.getElementById('playerNameInput'),
         readyNameInput: document.getElementById('readyNameInput'),
         readyLoadoutBtn: document.getElementById('readyLoadoutBtn'),
+        randomMatchBtn: document.getElementById('randomMatchBtn'),
+        includeMuseCheckbox: document.getElementById('includeMuseCheckbox'),
         joinRoomBtn: document.getElementById('joinRoomBtn'),
         disconnectOnlineBtn: document.getElementById('disconnectOnlineBtn'),
         inviteUrlBox: document.getElementById('inviteUrlBox'),
@@ -1360,6 +1373,9 @@
         }, delayMs);
       }
 
+      let randomSearch = null;
+      const RANDOM_SLOTS = 8;
+
       // 5. P2P通信インスタンス初期化（オンラインモード選択時のみ起動）
       const p2p = new NeonP2PNet({
         getPlayerName: () => playerName,
@@ -1368,6 +1384,7 @@
           ui.onlineStatusMsg.textContent = msg;
         },
         onError: (errMsg) => {
+          if (randomSearch && handleRandomError(errMsg)) return;
           ui.onlineStatusMsg.className = 'text-xs font-bold text-rose-400';
           ui.onlineStatusMsg.textContent = `⚠️ ${errMsg}`;
           ui.onlineRoleBadge.textContent = '接続エラー';
@@ -1384,11 +1401,25 @@
           ui.inviteUrlBox.classList.remove('hidden');
           ui.disconnectOnlineBtn.classList.remove('hidden');
           ui.onlineStatusMsg.className = 'text-xs font-bold text-cyan-300';
-          ui.onlineStatusMsg.textContent = isMuseMode()
-            ? 'Muse待機中！挑戦者は固定URL ?room=muse を開いてください（待機中もコンボ練習できます）。'
-            : '招待URLを発行しました！相手にURLを送ってください（待機中もコンボ練習できます）。';
+          if (randomSearch && randomSearch.phase === 'hosting') {
+            ui.inviteUrlBox.classList.add('hidden');
+            ui.onlineRoleBadge.textContent = 'ランダム対戦 検索中';
+            ui.onlineStatusMsg.textContent = 'ランダム対戦の相手を待っています...（待機中もコンボ練習できます）';
+            clearTimeout(randomSearch.timer);
+            randomSearch.timer = setTimeout(() => {
+              if (randomSearch && randomSearch.phase === 'hosting' && !p2p.connected) {
+                randomSearch.triedMuse = false;
+                tryRandomJoin();
+              }
+            }, 15000);
+          } else {
+            ui.onlineStatusMsg.textContent = isMuseMode()
+              ? 'Muse待機中！挑戦者は固定URL ?room=muse を開いてください（待機中もコンボ練習できます）。'
+              : '招待URLを発行しました！相手にURLを送ってください（待機中もコンボ練習できます）。';
+          }
         },
         onMatchFound: (role, peerLoadout, peerName) => {
+          stopRandomSearch();
           remotePlayerName = sanitizePlayerName(peerName);
           remoteLoadout = { ...loadout, ...(peerLoadout || {}) };
           setOnlineLoadoutLocked(false);
@@ -1417,6 +1448,8 @@
         },
         onMatchStart: (role) => {
           setOnlineLoadoutLocked(true);
+          if (ui.playerNameInput) ui.playerNameInput.disabled = true;
+          if (ui.readyNameInput) ui.readyNameInput.disabled = true;
           state.mode = 'ONLINE';
           state.difficulty = 'NORMAL';
           state.frameCount = 0;
@@ -1949,6 +1982,9 @@
       }
 
       function switchToTrainingMode() {
+        stopRandomSearch();
+        if (ui.playerNameInput) ui.playerNameInput.disabled = false;
+        if (ui.readyNameInput) ui.readyNameInput.disabled = false;
         p2p.destroy();
         setOnlineLoadoutLocked(false);
         ui.readyPanel.classList.add('hidden');
@@ -2938,12 +2974,88 @@
       }
       ui.modeOnlineBtn.addEventListener('click', openOnlineLobby);
 
+      function stopRandomSearch() {
+        if (randomSearch) clearTimeout(randomSearch.timer);
+        randomSearch = null;
+        if (ui.randomMatchBtn) ui.randomMatchBtn.textContent = '🎲 ランダム対戦';
+      }
+      function pickRandomSlot(exclude) {
+        let slot;
+        do { slot = 'rand-' + (1 + Math.floor(Math.random() * RANDOM_SLOTS)); } while (slot === exclude);
+        return slot;
+      }
+      function tryRandomJoin() {
+        if (!randomSearch) return;
+        clearTimeout(randomSearch.timer);
+        const includeMuse = ui.includeMuseCheckbox?.checked;
+        const slot = (includeMuse && !randomSearch.triedMuse) ? MUSE_ROOM_CODE : pickRandomSlot(randomSearch.slot);
+        if (slot === MUSE_ROOM_CODE) randomSearch.triedMuse = true;
+        randomSearch.phase = 'joining';
+        randomSearch.slot = slot;
+        ui.onlineRoleBadge.textContent = 'ランダム対戦 検索中';
+        ui.onlineStatusMsg.className = 'text-xs font-bold text-amber-200';
+        ui.onlineStatusMsg.textContent = 'ランダム対戦の相手を探しています...';
+        ui.disconnectOnlineBtn.classList.remove('hidden');
+        p2p.joinRoom(slot, () => ({ ...loadout }));
+        randomSearch.timer = setTimeout(() => {
+          if (!randomSearch || randomSearch.phase !== 'joining' || p2p.connected) return;
+          if (randomSearch.slot === MUSE_ROOM_CODE) tryRandomJoin();
+          else hostRandomSlot(randomSearch.slot);
+        }, 6000);
+      }
+      function hostRandomSlot(slot) {
+        if (!randomSearch) return;
+        clearTimeout(randomSearch.timer);
+        randomSearch.phase = 'hosting';
+        randomSearch.slot = slot;
+        p2p.createRoom(() => ({ ...loadout }), slot);
+      }
+      function handleRandomError(errMsg) {
+        if (!randomSearch) return false;
+        if (randomSearch.phase === 'joining') {
+          clearTimeout(randomSearch.timer);
+          if (randomSearch.slot === MUSE_ROOM_CODE) {
+            randomSearch.timer = setTimeout(tryRandomJoin, 300);
+          } else {
+            hostRandomSlot(randomSearch.slot);
+          }
+          return true;
+        }
+        if (randomSearch.phase === 'hosting') {
+          // 同時ホスト競合：相手が先に立てたスロットへ参加側で回る
+          const slot = randomSearch.slot;
+          randomSearch.phase = 'joining';
+          clearTimeout(randomSearch.timer);
+          randomSearch.timer = setTimeout(() => {
+            if (randomSearch && randomSearch.phase === 'joining' && !p2p.connected) tryRandomJoin();
+          }, 6000);
+          p2p.joinRoom(slot, () => ({ ...loadout }));
+          return true;
+        }
+        return false;
+      }
+      if (ui.randomMatchBtn) ui.randomMatchBtn.addEventListener('click', () => {
+        sound.init();
+        if (randomSearch) {
+          stopRandomSearch();
+          p2p.destroy();
+          ui.onlineRoleBadge.textContent = '未接続';
+          ui.onlineStatusMsg.className = 'text-xs font-bold text-amber-200';
+          ui.onlineStatusMsg.textContent = 'ランダム対戦の検索をやめました。';
+          return;
+        }
+        randomSearch = { phase: 'joining', slot: null, triedMuse: false, timer: null };
+        ui.randomMatchBtn.textContent = '検索をやめる';
+        tryRandomJoin();
+      });
       ui.createRoomBtn.addEventListener('click', () => {
         sound.init();
+        stopRandomSearch();
         p2p.createRoom(() => ({ ...loadout }));
       });
       ui.joinRoomBtn.addEventListener('click', () => {
         sound.init();
+        stopRandomSearch();
         p2p.joinRoom(ui.joinCodeInput.value, () => ({ ...loadout }));
       });
       ui.disconnectOnlineBtn.addEventListener('click', switchToTrainingMode);
