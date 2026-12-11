@@ -249,13 +249,13 @@
           </div>
           <div class="text-right shrink-0">
             <div class="text-[10px] text-slate-400">開始まで</div>
-            <div id="readyCountdown" class="font-arcade text-2xl font-black text-amber-300">20</div>
+            <div id="readyCountdown" class="font-arcade text-2xl font-black text-amber-300">30</div>
           </div>
         </div>
         <div class="flex items-center gap-2 text-xs">
           <span id="p1ReadyBadge" class="rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-slate-300">1P WAIT</span>
           <span id="p2ReadyBadge" class="rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-slate-300">2P WAIT</span>
-          <span class="text-[10px] text-slate-400">双方READYで開始 / 20秒で不成立なら終了</span>
+          <span class="text-[10px] text-slate-400">双方READYで開始 / 30秒で不成立なら終了</span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <label class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5">
@@ -916,7 +916,7 @@
         this.localReady = false;
         this.remoteReady = false;
         this.startSent = false;
-        this.readyDeadline = Date.now() + 20000;
+        this.readyDeadline = Date.now() + 30000;
         this.cb.onMatchFound?.(this.role, peerLoadout || {}, peerName || '');
         this._notifyReadyState();
         clearInterval(this.readyTimer);
@@ -1401,7 +1401,7 @@
             ? `${remotePlayerName} さんと接続しました。双方のREADYを待っています。READY前なら名前・技構成を変更できます。`
             : '双方のREADYを待っています。READY前なら名前・技構成を変更できます。';
           ui.disconnectOnlineBtn.classList.remove('hidden');
-          updateReadyUI(false, false, 20, role);
+          updateReadyUI(false, false, 30, role);
           if (isMuseMode()) setTimeout(() => p2p.setLocalReady(true), 300);
         },
         onProfileUpdate: (peerLoadout, peerName) => {
