@@ -609,7 +609,7 @@
     /**
      * ============================================================
      * [独立P2P通信モジュール] NeonP2PNet
-     * - サーバー常時同期なしのWebRTC DataChannel (PeerJS + Google STUN)
+     * - サーバー常時同期なしのWebRTC DataChannel (PeerJS + Google STUN + 無料公開TURN)
      * - 1ルーム最大2人制限・3人目参加拒否・入力ディレイ＆バッファ同期
      * - 通常トレーニングモード時はインスタンスを起動せず負荷ゼロ
      * ============================================================
@@ -638,11 +638,27 @@
         this.pingTimer = null;
         this.joinTimeout = null;
         this.rttMs = 0;
+        // 完全無料の公開TURN (Open Relay Project) をフォールバックとして追加。
+        // 直接P2P接続できないNAT環境では、このTURN経由で中継される。
+        // 公開の共有credentialのため、将来使えなくなったり制限されたりする可能性がある。
+        // 安定運用したくなったら、Metered無料アカウントの自分のcredentialに差し替えること。
         this.rtcConfig = {
           config: {
             iceServers: [
               { urls: 'stun:stun.l.google.com:19302' },
-              { urls: 'stun:stun1.l.google.com:19302' }
+              { urls: 'stun:stun1.l.google.com:19302' },
+              { urls: 'stun:openrelay.metered.ca:80' },
+              {
+                urls: [
+                  'turn:openrelay.metered.ca:80',
+                  'turn:openrelay.metered.ca:443',
+                  'turn:openrelay.metered.ca:80?transport=tcp',
+                  'turn:openrelay.metered.ca:443?transport=tcp',
+                  'turns:openrelay.metered.ca:443?transport=tcp'
+                ],
+                username: 'openrelayproject',
+                credential: 'openrelayproject'
+              }
             ]
           }
         };
@@ -735,7 +751,7 @@
             if (!this.connected) {
               this.cb.onError?.('接続がタイムアウトしました。コード誤り、または回線（NAT制限）により接続できませんでした。');
             }
-          }, 9000);
+          }, 20000);
         });
       }
 
