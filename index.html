@@ -97,6 +97,7 @@
     }
     #arenaFullscreenBtn { opacity: .72; transition: opacity .15s ease; }
     #arenaFullscreenBtn:hover { opacity: 1; }
+    .loadout-locked { opacity: .42 !important; filter: grayscale(.7); cursor: not-allowed !important; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
@@ -216,6 +217,28 @@
           <button id="copyInviteUrlBtn" class="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs whitespace-nowrap">
             📋 URLコピー
           </button>
+        </div>
+      </div>
+
+      <div id="readyPanel" class="hidden rounded-lg border border-amber-400/50 bg-slate-950/90 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="font-arcade text-xs font-black tracking-wider text-amber-300">MATCH READY CHECK</div>
+            <div id="readyStatusText" class="text-xs text-slate-200 mt-1">対戦相手と接続しました</div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-[10px] text-slate-400">開始まで</div>
+            <div id="readyCountdown" class="font-arcade text-2xl font-black text-amber-300">20</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span id="p1ReadyBadge" class="rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-slate-300">1P WAIT</span>
+          <span id="p2ReadyBadge" class="rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-slate-300">2P WAIT</span>
+          <span class="text-[10px] text-slate-400">双方READYで開始 / 20秒で不成立なら終了</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="readyButton" type="button" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm">READY!</button>
+          <button id="cancelReadyButton" type="button" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-rose-900 border border-slate-600 text-rose-300 font-bold text-xs">対戦を辞退</button>
         </div>
       </div>
 
@@ -599,11 +622,19 @@
         this.role = null; // 'host' | 'guest'
         this.roomId = null;
         this.connected = false;
-        this.matchReady = false;
+        this.matchReady = false; // 実際の試合開始後のみtrue
+        this.matchFound = false;
+        this.localReady = false;
+        this.remoteReady = false;
+        this.startSent = false;
+        this.readyTimer = null;
+        this.readyDeadline = 0;
         this.inputDelay = 3; // 3フレーム(約50ms)ディレイ同期
         this.localInputs = new Map();
         this.remoteInputs = new Map();
         this.seq = 0;
+        this.lastPushedFrame = -1;
+        this.lastPushedAction = null;
         this.pingTimer = null;
         this.joinTimeout = null;
         this.rttMs = 0;
@@ -621,6 +652,8 @@
         this.localInputs.clear();
         this.remoteInputs.clear();
         this.seq = 0;
+        this.lastPushedFrame = -1;
+        this.lastPushedAction = null;
         // 初期ディレイ分のニュートラル入力を事前充填
         for (let f = 0; f < this.inputDelay; f++) {
           this.localInputs.set(f, { dir: 5, action: null });
@@ -631,10 +664,16 @@
       destroy() {
         clearInterval(this.pingTimer);
         clearTimeout(this.joinTimeout);
+        clearInterval(this.readyTimer);
         this.pingTimer = null;
         this.joinTimeout = null;
+        this.readyTimer = null;
         this.connected = false;
         this.matchReady = false;
+        this.matchFound = false;
+        this.localReady = false;
+        this.remoteReady = false;
+        this.startSent = false;
         try { if (this.conn) this.conn.close(); } catch (_) {}
         try { if (this.peer) this.peer.destroy(); } catch (_) {}
         this.conn = null;
@@ -721,7 +760,7 @@
           c.send({
             type: 'HELLO',
             role: this.role,
-            loadout: localLoadout
+            loadout: typeof localLoadout === 'function' ? localLoadout() : localLoadout
           });
           this._startHeartbeat();
         });
@@ -737,13 +776,35 @@
           }
 
           if (msg.type === 'HELLO') {
-            this.matchReady = true;
-            this.cb.onMatchStart?.(this.role, msg.loadout);
+            this._beginReadyCheck(msg.loadout);
+            return;
+          }
+
+          if (msg.type === 'READY') {
+            this.remoteReady = !!msg.ready;
+            this._notifyReadyState();
+            this._tryStartMatch();
+            return;
+          }
+
+          if (msg.type === 'START') {
+            if (this.role === 'guest' && this.matchFound && this.localReady && this.remoteReady) {
+              this._scheduleMatchStart();
+            }
+            return;
+          }
+
+          if (msg.type === 'CANCEL_MATCH') {
+            clearInterval(this.readyTimer);
+            this.readyTimer = null;
+            this.cb.onMatchCancelled?.(msg.reason || '相手が対戦をキャンセルしました');
             return;
           }
 
           if (msg.type === 'INPUT') {
-            this.remoteInputs.set(msg.f, { dir: msg.d, action: msg.a || null });
+            if (!Number.isInteger(msg.f) || msg.f < 0 || !Number.isInteger(msg.d) || msg.d < 1 || msg.d > 9) return;
+            if (!this.remoteInputs.has(msg.f)) this.remoteInputs.set(msg.f, { dir: msg.d, action: msg.a || null });
+            else if (msg.a) this.remoteInputs.get(msg.f).action = msg.a;
             return;
           }
 
@@ -765,6 +826,8 @@
           this.connected = false;
           this.matchReady = false;
           clearInterval(this.pingTimer);
+          clearInterval(this.readyTimer);
+          this.readyTimer = null;
           if (wasConnected) {
             this.cb.onDisconnected?.('対戦相手との接続が切断されました');
           }
@@ -773,6 +836,66 @@
         c.on('error', (err) => {
           this.cb.onError?.(`データ通信エラー: ${err.message || err}`);
         });
+      }
+
+      setLocalReady(ready) {
+        if (!this.connected || !this.matchFound || this.matchReady || !this.conn) return;
+        this.localReady = !!ready;
+        try { this.conn.send({ type: 'READY', ready: this.localReady }); } catch (_) {}
+        this._notifyReadyState();
+        this._tryStartMatch();
+      }
+
+      _notifyReadyState() {
+        const remaining = Math.max(0, Math.ceil((this.readyDeadline - Date.now()) / 1000));
+        this.cb.onReadyUpdate?.(this.localReady, this.remoteReady, remaining, this.role);
+      }
+
+      _beginReadyCheck(peerLoadout) {
+        if (this.matchFound) return;
+        this.matchFound = true;
+        this.matchReady = false;
+        this.localReady = false;
+        this.remoteReady = false;
+        this.startSent = false;
+        this.readyDeadline = Date.now() + 20000;
+        this.cb.onMatchFound?.(this.role, peerLoadout || {});
+        this._notifyReadyState();
+        clearInterval(this.readyTimer);
+        this.readyTimer = setInterval(() => {
+          this._notifyReadyState();
+          if (Date.now() >= this.readyDeadline && !(this.localReady && this.remoteReady)) {
+            this.cancelMatch('READYの制限時間を過ぎたため、対戦を終了しました');
+          }
+        }, 200);
+      }
+
+      _tryStartMatch() {
+        if (this.role !== 'host' || !this.matchFound || this.startSent || !this.localReady || !this.remoteReady) return;
+        this.startSent = true;
+        clearInterval(this.readyTimer);
+        try { this.conn?.send({ type: 'START' }); } catch (_) {}
+        this._scheduleMatchStart();
+      }
+
+      _scheduleMatchStart() {
+        if (this.matchReady) return;
+        clearInterval(this.readyTimer);
+        // START受信後、双方に短い開始カウントダウンを設ける
+        setTimeout(() => {
+          if (!this.connected || !this.matchFound) return;
+          this.matchReady = true;
+          this.cb.onMatchStart?.(this.role);
+        }, 1200);
+      }
+
+      cancelMatch(reason = '対戦をキャンセルしました') {
+        if (this.conn && this.connected) {
+          try { this.conn.send({ type: 'CANCEL_MATCH', reason }); } catch (_) {}
+        }
+        clearInterval(this.readyTimer);
+        this.readyTimer = null;
+        this.cb.onMatchCancelled?.(reason);
       }
 
       _startHeartbeat() {
@@ -789,21 +912,19 @@
       pushLocalInput(currentFrame, dir, action) {
         if (!this.connected || !this.matchReady || !this.conn) return;
         const targetFrame = currentFrame + this.inputDelay;
-        // 同一フレーム内でボタン入力があった場合は上書き保持
+        // 同じシミュレーションフレームの重複送信を防ぐ。ボタン入力は同フレームの方向入力に合成。
         const prev = this.localInputs.get(targetFrame);
-        const mergedAction = (prev && prev.action) ? prev.action : (action || null);
+        const mergedAction = action || (prev && prev.action) || null;
         this.localInputs.set(targetFrame, { dir, action: mergedAction });
-
+        const sameFrame = this.lastPushedFrame === targetFrame;
+        // 方向入力は1回だけ送信。後から同フレームに攻撃が加わった場合のみ訂正パケットを送る。
+        if (sameFrame && (!action || action === this.lastPushedAction)) return;
+        this.lastPushedFrame = targetFrame;
+        this.lastPushedAction = mergedAction;
         this.seq++;
         try {
-          this.conn.send({
-            type: 'INPUT',
-            f: targetFrame,
-            d: dir,
-            a: mergedAction,
-            s: this.seq
-          });
-        } catch (_) {}
+          this.conn.send({ type: 'INPUT', f: targetFrame, d: dir, a: mergedAction, s: this.seq });
+        } catch (_) { this.lastPushedFrame = targetFrame - 1; }
       }
 
       // 指定フレームの両者入力が揃っているか確認して取得（古い履歴は即削除してメモリ節約）
@@ -928,6 +1049,18 @@
       let loadout = { presetName: 'スタンダード型', UNIQUE: 'U_OVERHEAD', SP1: 'SP1_HADOU', SP2: 'SP2_SHORYU', SP3: 'SP3_TATSU', SUPER: 'SUP_RUSH' };
       let remoteLoadout = { ...loadout };
       let tempLoadout = { ...loadout };
+      let onlineLoadoutLocked = false;
+
+      function setOnlineLoadoutLocked(locked) {
+        onlineLoadoutLocked = !!locked;
+        [ui.openLoadoutBtn, ui.quickEditLoadoutBtn].forEach((el) => {
+          if (!el) return;
+          el.disabled = onlineLoadoutLocked;
+          el.classList.toggle('loadout-locked', onlineLoadoutLocked);
+          el.title = onlineLoadoutLocked ? '対戦成立後は技構成を変更できません' : '';
+        });
+        if (onlineLoadoutLocked) ui.loadoutModal.classList.add('hidden');
+      }
 
       function getMoveBySlot(slotKey, customLoadout = loadout) {
         if (BASE_MOVES[slotKey]) return BASE_MOVES[slotKey];
@@ -968,6 +1101,7 @@
         inputTapeLog: [],
         frameCount: 0,
         pendingLocalAction: null,
+        onlineCountdownFrames: 0,
         projectiles: [],
         traps: [],
         particles: [],
@@ -1052,6 +1186,13 @@
         inviteUrlInput: document.getElementById('inviteUrlInput'),
         copyInviteUrlBtn: document.getElementById('copyInviteUrlBtn'),
         onlineStatusMsg: document.getElementById('onlineStatusMsg'),
+        readyPanel: document.getElementById('readyPanel'),
+        readyStatusText: document.getElementById('readyStatusText'),
+        readyCountdown: document.getElementById('readyCountdown'),
+        p1ReadyBadge: document.getElementById('p1ReadyBadge'),
+        p2ReadyBadge: document.getElementById('p2ReadyBadge'),
+        readyButton: document.getElementById('readyButton'),
+        cancelReadyButton: document.getElementById('cancelReadyButton'),
         diffBtns: document.querySelectorAll('.diff-btn'),
         openTutorialBtn: document.getElementById('openTutorialBtn'),
         closeTutorialBtn: document.getElementById('closeTutorialBtn'),
@@ -1128,22 +1269,47 @@
           ui.onlineStatusMsg.className = 'text-xs font-bold text-cyan-300';
           ui.onlineStatusMsg.textContent = '招待URLを発行しました！相手にURLを送ってください（待機中もコンボ練習できます）。';
         },
-        onMatchStart: (role, peerLoadout) => {
-          remoteLoadout = peerLoadout || { ...loadout };
-          state.mode = 'ONLINE';
-          state.difficulty = 'NORMAL'; // オンラインはルール完全統一
-          ui.onlineRoleBadge.textContent = role === 'host' ? '接続完了 (あなたは 1P / 左)' : '接続完了 (あなたは 2P / 右)';
-          ui.onlineStatusMsg.className = 'text-xs font-bold text-emerald-300';
-          ui.onlineStatusMsg.textContent = 'P2P対戦中！相手の技構成と同期しました。';
-          ui.disconnectOnlineBtn.classList.remove('hidden');
+        onMatchFound: (role, peerLoadout) => {
+          remoteLoadout = { ...loadout, ...(peerLoadout || {}) };
+          setOnlineLoadoutLocked(true);
+          ui.readyPanel.classList.remove('hidden');
           ui.inviteUrlBox.classList.add('hidden');
+          ui.onlineRoleBadge.textContent = role === 'host' ? '相手接続完了 (あなたは1P)' : '相手接続完了 (あなたは2P)';
+          ui.onlineStatusMsg.className = 'text-xs font-bold text-amber-200';
+          ui.onlineStatusMsg.textContent = '双方のREADYを待っています。技構成はロックされました。';
+          ui.disconnectOnlineBtn.classList.remove('hidden');
+          updateReadyUI(false, false, 20, role);
+        },
+        onReadyUpdate: (localReady, remoteReady, remaining, role) => {
+          updateReadyUI(localReady, remoteReady, remaining, role);
+        },
+        onMatchStart: (role) => {
+          state.mode = 'ONLINE';
+          state.difficulty = 'NORMAL';
+          state.frameCount = 0;
+          state.onlineCountdownFrames = 180;
+          p2p.resetBuffers();
+          ui.readyPanel.classList.add('hidden');
+          ui.onlineRoleBadge.textContent = role === 'host' ? '対戦中 (1P / 左)' : '対戦中 (2P / 右)';
+          ui.onlineStatusMsg.className = 'text-xs font-bold text-emerald-300';
+          ui.onlineStatusMsg.textContent = '対戦開始！';
+          ui.disconnectOnlineBtn.classList.remove('hidden');
           ui.modeBadge.textContent = 'ONLINE 1v1';
           ui.p1NameLabel.textContent = role === 'host' ? '1P (YOU)' : '1P (HOST)';
           ui.p2NameLabel.textContent = role === 'guest' ? '2P (YOU)' : '2P (GUEST)';
           resizeCanvas();
           resetRound(true);
+          state.frameCount = 0;
+          state.onlineCountdownFrames = 180;
+          showCenterBanner('3', 'MATCH STARTING', 650);
+          setTimeout(() => showCenterBanner('2', 'MATCH STARTING', 650), 650);
+          setTimeout(() => showCenterBanner('1', 'MATCH STARTING', 650), 1300);
+          setTimeout(() => showCenterBanner('FIGHT!', 'ONLINE 1v1', 900), 1950);
           sound.playSuccess();
-          showCenterBanner('P2P MATCH START!!', role === 'host' ? 'あなたは左側 (1P) です' : 'あなたは右側 (2P) です', 1800);
+        },
+        onMatchCancelled: (reason) => {
+          switchToTrainingMode();
+          showCenterBanner('MATCH CANCELLED', reason, 1800);
         },
         onPingUpdate: (ms) => {
           ui.onlinePingText.textContent = `PING: ${ms}ms`;
@@ -1152,10 +1318,34 @@
           ui.onlineStatusMsg.className = 'text-xs font-bold text-rose-400';
           ui.onlineStatusMsg.textContent = `⚠️ ${msg}`;
           ui.onlineRoleBadge.textContent = '切断されました';
-          showCenterBanner('DISCONNECTED', msg, 2400);
           switchToTrainingMode();
+          showCenterBanner('DISCONNECTED', msg, 2400);
         }
       });
+
+      function updateReadyUI(localReady, remoteReady, remaining, role) {
+        if (!ui.readyPanel) return;
+        ui.readyCountdown.textContent = String(Math.max(0, remaining));
+        const p1Ready = role === 'host' ? localReady : remoteReady;
+        const p2Ready = role === 'guest' ? localReady : remoteReady;
+        const paint = (el, ready, label) => {
+          el.textContent = ready ? `${label} READY` : `${label} WAIT`;
+          el.className = ready
+            ? 'rounded-md border border-emerald-400 bg-emerald-500/20 px-2 py-1 text-emerald-300 font-bold'
+            : 'rounded-md border border-slate-600 bg-slate-800 px-2 py-1 text-slate-300';
+        };
+        paint(ui.p1ReadyBadge, p1Ready, '1P');
+        paint(ui.p2ReadyBadge, p2Ready, '2P');
+        ui.readyButton.textContent = localReady ? 'READY解除' : 'READY!';
+        ui.readyButton.className = localReady
+          ? 'px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm'
+          : 'px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm';
+        ui.readyStatusText.textContent = localReady && remoteReady
+          ? '両者READY！対戦を開始します'
+          : localReady ? 'あなたはREADY済み。相手のREADYを待っています'
+          : remoteReady ? '相手はREADY済み。READYを押して開始！'
+          : '双方がREADYを押すと開始します';
+      }
 
       function resizeCanvas() {
         const rect = canvasWrapper.getBoundingClientRect();
@@ -1584,6 +1774,9 @@
 
       function switchToTrainingMode() {
         p2p.destroy();
+        setOnlineLoadoutLocked(false);
+        ui.readyPanel.classList.add('hidden');
+        state.onlineCountdownFrames = 0;
         state.mode = 'TRAINING';
         ui.modeTrainBtn.className = 'px-2.5 py-1 rounded-md font-bold transition bg-cyan-500 text-slate-950 shadow';
         ui.modeVsBtn.className = 'px-2.5 py-1 rounded-md font-bold transition text-slate-300 hover:text-white';
@@ -2046,6 +2239,10 @@
       }
 
       function stepSimulation() {
+        if (state.mode === 'ONLINE' && state.onlineCountdownFrames > 0) {
+          state.onlineCountdownFrames--;
+          return; // 3-2-1中は入力・移動・攻撃を受け付けない
+        }
         const myFighter = getControlledFighter();
         const localRelDir = computeLocalRelativeDirection(myFighter);
         updateJoystickVisuals(localRelDir);
@@ -2491,12 +2688,13 @@
         ui.ctrlClassicBtn.className = 'px-2 py-1 rounded-md font-bold transition text-slate-300 hover:text-white';
       });
 
-      function openLoadoutModal() { tempLoadout = { ...loadout }; renderLoadoutModal(); ui.loadoutModal.classList.remove('hidden'); }
+      function openLoadoutModal() { if (onlineLoadoutLocked) return; tempLoadout = { ...loadout }; renderLoadoutModal(); ui.loadoutModal.classList.remove('hidden'); }
       ui.openLoadoutBtn.addEventListener('click', openLoadoutModal);
       ui.quickEditLoadoutBtn.addEventListener('click', openLoadoutModal);
       ui.closeLoadoutBtn.addEventListener('click', () => ui.loadoutModal.classList.add('hidden'));
       document.querySelectorAll('.preset-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (onlineLoadoutLocked) return;
           const p = PRESET_BUILDS[btn.getAttribute('data-preset')];
           if (!p) return;
           tempLoadout = { presetName: p.name, UNIQUE: p.UNIQUE, SP1: p.SP1, SP2: p.SP2, SP3: p.SP3, SUPER: p.SUPER };
@@ -2505,6 +2703,7 @@
         });
       });
       ui.applyLoadoutBtn.addEventListener('click', () => {
+        if (onlineLoadoutLocked) return;
         loadout = { ...tempLoadout };
         p1.loadout = { ...loadout };
         ui.loadoutModal.classList.add('hidden');
@@ -2540,13 +2739,21 @@
 
       ui.createRoomBtn.addEventListener('click', () => {
         sound.init();
-        p2p.createRoom(loadout);
+        p2p.createRoom(() => ({ ...loadout }));
       });
       ui.joinRoomBtn.addEventListener('click', () => {
         sound.init();
-        p2p.joinRoom(ui.joinCodeInput.value, loadout);
+        p2p.joinRoom(ui.joinCodeInput.value, () => ({ ...loadout }));
       });
       ui.disconnectOnlineBtn.addEventListener('click', switchToTrainingMode);
+      ui.readyButton.addEventListener('click', () => {
+        if (!p2p.matchFound || p2p.matchReady) return;
+        p2p.setLocalReady(!p2p.localReady);
+      });
+      ui.cancelReadyButton.addEventListener('click', () => {
+        if (p2p.matchFound && !p2p.matchReady) p2p.cancelMatch('対戦を辞退しました');
+        else switchToTrainingMode();
+      });
       ui.copyInviteUrlBtn.addEventListener('click', () => {
         navigator.clipboard?.writeText(ui.inviteUrlInput.value).then(() => {
           ui.copyInviteUrlBtn.textContent = '✅ コピー完了';
@@ -2606,7 +2813,7 @@
         if (urlRoom) {
           openOnlineLobby();
           ui.joinCodeInput.value = urlRoom;
-          p2p.joinRoom(urlRoom, loadout);
+          p2p.joinRoom(urlRoom, () => ({ ...loadout }));
         }
 
         requestAnimationFrame(gameLoop);
